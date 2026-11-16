@@ -22,6 +22,10 @@ export interface Note {
   settings: NoteSettings;
 }
 
+export type NoteSettingsPatch = Partial<Pick<NoteSettings, "fontSize" | "opacity" | "passthrough">> & {
+  windowBounds?: WindowBounds;
+};
+
 export interface Session {
   openContextNotes: string[];
   openGlobalNotes: string[];

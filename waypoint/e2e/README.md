@@ -28,7 +28,7 @@ WebView2 導頁失敗。tauri-driver 走 WebDriver 協議，無此問題。
 
 ## Windows 原生關窗回歸測試
 
-`npm run test:native-close` 使用真正的 WebView2 與 Windows `WM_CLOSE`，檢查最後輸入的儲存，以及寫入失敗後保留視窗並重試。不需要 tauri-driver/msedgedriver。請先關閉其他 Waypoint 實例，避免 single-instance 插件把測試交給既有程式。
+`npm run test:native-close` 使用真正的 WebView2 與 Windows `WM_CLOSE`，檢查最後輸入的儲存、正文／設定寫入失敗後保留視窗並重試，以及其他設定、舊欄位和未知欄位仍被保留。不需要 tauri-driver/msedgedriver。請先關閉其他 Waypoint 實例，避免 single-instance 插件把測試交給既有程式。
 
 ```powershell
 # 在 waypoint 目錄，先建置正式前端與使用內嵌資源的 debug binary

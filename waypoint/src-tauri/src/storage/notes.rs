@@ -2,8 +2,11 @@ use crate::error::WaypointError;
 use crate::storage::paths::{context_dir, global_dir, note_dir};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteSettings {
     #[serde(default = "default_font_size")]
@@ -17,6 +20,57 @@ pub struct NoteSettings {
     pub window_bounds: Option<WindowBounds>,
     #[serde(default)]
     pub passthrough: bool,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteSettingsPatch {
+    pub font_size: Option<u32>,
+    pub opacity: Option<f32>,
+    pub window_bounds: Option<WindowBounds>,
+    pub passthrough: Option<bool>,
+}
+
+fn settings_lock(dir: &Path) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>> = OnceLock::new();
+    let mut locks = LOCKS.get_or_init(Default::default).lock().unwrap();
+    // Keep only live transactions/waiters; closed notes do not accumulate locks.
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    if let Some(lock) = locks.get(dir).and_then(Weak::upgrade) { return lock; }
+    let lock = Arc::new(Mutex::new(()));
+    locks.insert(dir.to_path_buf(), Arc::downgrade(&lock));
+    lock
+}
+
+fn read_settings_file(dir: &Path) -> Result<NoteSettings, WaypointError> {
+    match std::fs::read_to_string(dir.join("settings.json")) {
+        Ok(text) => Ok(serde_json::from_str(&text)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(NoteSettings::default()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Serialize the read/merge/write transaction, without loading the note body.
+pub fn update_settings(context_id: Option<&str>, note_id: &str, patch: NoteSettingsPatch) -> Result<NoteSettings, WaypointError> {
+    if patch.font_size == Some(0)
+        || patch.opacity.is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
+        || patch.window_bounds.as_ref().is_some_and(|bounds| bounds.width == 0 || bounds.height == 0) {
+        return Err(WaypointError::InvalidSettings("Invalid font size, opacity or window dimensions".into()));
+    }
+    let dir = note_dir(context_id, note_id);
+    let lock = settings_lock(&dir);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+    if !dir.is_dir() { return Err(WaypointError::NoteNotFound(note_id.into())); }
+    let mut settings = read_settings_file(&dir)?;
+    let previous = settings.clone();
+    if let Some(value) = patch.font_size { settings.font_size = value; }
+    if let Some(value) = patch.opacity { settings.opacity = value; }
+    if let Some(value) = patch.window_bounds { settings.window_bounds = Some(value); }
+    if let Some(value) = patch.passthrough { settings.passthrough = value; }
+    if settings != previous { write_settings_file(&dir, &settings)?; }
+    Ok(settings)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -38,6 +92,7 @@ impl Default for NoteSettings {
             hotkey: None,
             window_bounds: None,
             passthrough: false,
+            extra: Default::default(),
         }
     }
 }
@@ -79,9 +134,7 @@ pub fn read_note(context_id: Option<&str>, note_id: &str) -> Result<Note, Waypoi
         return Err(WaypointError::NoteNotFound(note_id.to_string()));
     }
     let content = std::fs::read_to_string(dir.join("content.md"))?;
-    let settings_str = std::fs::read_to_string(dir.join("settings.json"))
-        .unwrap_or_else(|_| "{}".to_string());
-    let settings: NoteSettings = serde_json::from_str(&settings_str)?;
+    let settings = read_settings_file(&dir)?;
     let title = content
         .lines()
         .find(|l| l.starts_with("# "))
@@ -108,11 +161,18 @@ pub fn save_content(context_id: Option<&str>, note_id: &str, content: &str) -> R
     Ok(())
 }
 
-pub fn save_settings(context_id: Option<&str>, note_id: &str, settings: &NoteSettings) -> Result<(), WaypointError> {
+#[cfg(test)]
+fn save_settings(context_id: Option<&str>, note_id: &str, settings: &NoteSettings) -> Result<(), WaypointError> {
     let dir = note_dir(context_id, note_id);
+    let lock = settings_lock(&dir);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     if !dir.exists() {
         return Err(WaypointError::NoteNotFound(note_id.to_string()));
     }
+    write_settings_file(&dir, settings)
+}
+
+fn write_settings_file(dir: &Path, settings: &NoteSettings) -> Result<(), WaypointError> {
     let json = serde_json::to_string_pretty(settings)?;
     let final_path = dir.join("settings.json");
     let tmp_path = dir.join("settings.json.tmp");
@@ -123,6 +183,8 @@ pub fn save_settings(context_id: Option<&str>, note_id: &str, settings: &NoteSet
 
 pub fn delete_note(context_id: Option<&str>, note_id: &str) -> Result<(), WaypointError> {
     let dir = note_dir(context_id, note_id);
+    let lock = settings_lock(&dir);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     if !dir.exists() {
         return Err(WaypointError::NoteNotFound(note_id.to_string()));
     }
@@ -396,5 +458,83 @@ mod tests {
         let json = r#"{"fontSize":14,"opacity":1.0,"hotkey":null,"windowBounds":null}"#;
         let s: NoteSettings = serde_json::from_str(json).unwrap();
         assert_eq!(s.passthrough, false);
+    }
+
+    #[test]
+    fn concurrent_field_updates_preserve_all_changes() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Concurrent").unwrap();
+        let barrier = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for field in 0..4 {
+                let barrier = &barrier;
+                let id = &note.id;
+                scope.spawn(move || {
+                    barrier.wait();
+                    for i in 0..30 {
+                        let patch = match field {
+                            0 => NoteSettingsPatch { font_size: Some(14 + i), ..Default::default() },
+                            1 => NoteSettingsPatch { opacity: Some(i as f32 / 100.0), ..Default::default() },
+                            2 => NoteSettingsPatch { passthrough: Some(i % 2 == 1), ..Default::default() },
+                            _ => NoteSettingsPatch { window_bounds: Some(WindowBounds { x: i as i32, y: 10, width: 300, height: 200 }), ..Default::default() },
+                        };
+                        update_settings(None, id, patch).unwrap();
+                    }
+                });
+            }
+        });
+        let settings = read_note(None, &note.id).unwrap().settings;
+        assert_eq!(settings.font_size, 43);
+        assert_eq!(settings.opacity, 0.29);
+        assert!(settings.passthrough);
+        assert_eq!(settings.window_bounds.unwrap().x, 29);
+    }
+
+    #[test]
+    fn updates_preserve_legacy_and_unknown_settings_without_reading_body() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Note").unwrap();
+        let dir = note_dir(None, &note.id);
+        std::fs::write(dir.join("settings.json"), r#"{"fontSize":14,"hotkey":"Alt+N","future":{"enabled":true}}"#).unwrap();
+        std::fs::remove_file(dir.join("content.md")).unwrap();
+        let settings = update_settings(None, &note.id, NoteSettingsPatch { font_size: Some(24), ..Default::default() }).unwrap();
+        assert_eq!(settings.font_size, 24);
+        assert_eq!(settings.hotkey.as_deref(), Some("Alt+N"));
+        assert_eq!(settings.extra["future"]["enabled"], true);
+        let loaded = read_settings_file(&dir).unwrap();
+        assert_eq!(loaded, settings);
+    }
+
+    #[test]
+    fn invalid_settings_and_bad_files_are_not_overwritten() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Note").unwrap();
+        let path = note_dir(None, &note.id).join("settings.json");
+        let before = std::fs::read(&path).unwrap();
+        for opacity in [f32::NAN, -0.1, 1.1] {
+            assert!(update_settings(None, &note.id, NoteSettingsPatch { opacity: Some(opacity), ..Default::default() }).is_err());
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        std::fs::write(&path, "{ invalid").unwrap();
+        assert!(update_settings(None, &note.id, NoteSettingsPatch { font_size: Some(22), ..Default::default() }).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ invalid");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(read_settings_file(path.parent().unwrap()).is_err());
+    }
+
+    #[test]
+    fn unchanged_updates_skip_writes_and_failed_writes_can_retry() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Note").unwrap();
+        let dir = note_dir(None, &note.id);
+        let blocked = dir.join("settings.json.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(update_settings(None, &note.id, NoteSettingsPatch { font_size: Some(14), ..Default::default() }).is_ok());
+        assert!(update_settings(None, &note.id, NoteSettingsPatch { font_size: Some(20), ..Default::default() }).is_err());
+        assert_eq!(read_note(None, &note.id).unwrap().settings.font_size, 14);
+        std::fs::remove_dir(&blocked).unwrap();
+        update_settings(None, &note.id, NoteSettingsPatch { font_size: Some(20), ..Default::default() }).unwrap();
+        assert_eq!(read_note(None, &note.id).unwrap().settings.font_size, 20);
     }
 }

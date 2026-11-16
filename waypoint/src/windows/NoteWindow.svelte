@@ -9,15 +9,26 @@
   import DraggableTitlebar from "./DraggableTitlebar.svelte";
   import GlobeIcon from "./icons/GlobeIcon.svelte";
   import { notes as notesApi, passthrough as passthroughApi, windows as windowsApi, config as configApi } from "../lib/api";
-  import type { Note } from "../lib/types";
+  import type { Note, WindowBounds } from "../lib/types";
   import { parseTitleContent, joinTitleContent } from "../lib/noteFormat";
   import { createContentSaver } from "../lib/contentSaver";
   import { errorMessage } from "../lib/errors";
+  import { createSettingsSaver } from "../lib/settingsSaver";
 
   export let noteId: string;
   export let contextId: string | null;
 
   let saveError = "";
+  let settingsError = "";
+  const settingsSaver = createSettingsSaver(async patch => {
+    try {
+      await notesApi.saveSettings(contextId, noteId, patch);
+      settingsError = "";
+    } catch (error) {
+      settingsError = `設定儲存失敗：${errorMessage(error)}`;
+      throw error;
+    }
+  });
   const contentSaver = createContentSaver(async content => {
     try {
       await notesApi.saveContent(contextId, noteId, content);
@@ -127,26 +138,25 @@
     const win = getCurrentWindow();
     saveGeometry = async () => {
       if (!note) return;
+      let bounds: WindowBounds;
       try {
         const [pos, size, scale] = await Promise.all([win.outerPosition(), win.outerSize(), win.scaleFactor()]);
         if (!Number.isFinite(scale) || scale <= 0) return;
-        const bounds = {
+        bounds = {
           x: Math.round(pos.x / scale), y: Math.round(pos.y / scale),
           width: Math.round(size.width / scale), height: Math.round(size.height / scale),
         };
-        const previous = note.settings.windowBounds;
-        if (previous && previous.x === bounds.x && previous.y === bounds.y
-          && previous.width === bounds.width && previous.height === bounds.height) return;
-        const next = { ...note.settings, windowBounds: bounds };
-        await notesApi.saveSettings(contextId, noteId, next);
-        note = { ...note, settings: { ...note.settings, windowBounds: bounds } };
-      } catch {
-        /* 視窗剛關掉等情境，吞 */
-      }
+      } catch { return; /* Window may already have been destroyed. */ }
+      const previous = note.settings.windowBounds;
+      if (previous && previous.x === bounds.x && previous.y === bounds.y
+        && previous.width === bounds.width && previous.height === bounds.height) return;
+      settingsSaver.schedule({ windowBounds: bounds });
+      await settingsSaver.flush();
+      note = { ...note, settings: { ...note.settings, windowBounds: bounds } };
     };
     const scheduleGeometrySave = () => {
       if (geometrySaveTimer) clearTimeout(geometrySaveTimer);
-      geometrySaveTimer = setTimeout(saveGeometry, 500);
+      geometrySaveTimer = setTimeout(() => { saveGeometry().catch(() => {}); }, 500);
     };
     unlistenMove = await win.onMoved(scheduleGeometrySave).catch(() => null);
     unlistenResize = await win.onResized(scheduleGeometrySave).catch(() => null);
@@ -177,6 +187,7 @@
   });
 
   onDestroy(() => {
+    settingsSaver.dispose();
     clearTimeout(saveTimeout);
     document.body.classList.remove('note-view');
     unlistenConfigChanged?.();
@@ -262,6 +273,8 @@
       geometrySaveTimer = null;
     }
     await saveGeometry();
+    await settingsSaver.flush();
+    saveError = "";
   }
 
   async function handleClose() {
@@ -296,12 +309,13 @@
           {#if contextId === null}<GlobeIcon size={12} />{/if}
         </span>
         <TitlebarOpacitySlider
+          disabled={isClosing}
           opacity={note.settings.opacity}
-          on:change={async (e) => {
+          on:change={(e) => {
             if (!note) return;
             const next = { ...note.settings, opacity: e.detail };
             note = { ...note, settings: next };
-            await notesApi.saveSettings(contextId, noteId, next);
+            settingsSaver.schedule({ opacity: e.detail });
           }}
         />
         <div class="titlebar-buttons">
@@ -329,7 +343,9 @@
         on:input={handleTitleInput}
       />
     </div>
-    {#if saveError}<p role="alert">{saveError}</p>{/if}
+    {#if saveError || settingsError}
+      <p role="alert">{saveError || settingsError} <button on:click={() => flushPendingSave().catch(() => {})}>重試儲存</button></p>
+    {/if}
 
     <div class="editor-area" on:contextmenu|preventDefault={handleContextMenu}>
       <Editor
@@ -348,11 +364,11 @@
           x={menuX}
           y={menuY}
           on:close={() => menuOpen = false}
-          on:font-size-change={async (e) => {
+          on:font-size-change={(e) => {
             if (!note) return;
             const next = { ...note.settings, fontSize: e.detail };
             note = { ...note, settings: next };
-            await notesApi.saveSettings(contextId, noteId, next);
+            settingsSaver.schedule({ fontSize: e.detail });
           }}
         />
       {/if}

@@ -23,20 +23,24 @@ async function freePort() {
   return port;
 }
 
-async function runCase(failFirst) {
-  const data = path.join(artifacts, failFirst ? 'retry' : 'success');
+async function runCase(mode) {
+  const failFirst = mode !== 'success';
+  const settingsFailure = mode === 'settings-retry';
+  const data = path.join(artifacts, mode);
   const id = 'native-close-note';
   const noteDir = path.join(data, 'global', id);
   await mkdir(noteDir, { recursive: true });
   await writeFile(path.join(noteDir, 'content.md'), '# Original\nNative body');
-  await writeFile(path.join(noteDir, 'settings.json'), '{}');
+  await writeFile(path.join(noteDir, 'settings.json'), JSON.stringify({
+    fontSize: 19, opacity: 0.8, passthrough: false, hotkey: 'LegacyKey', future: { keep: true },
+  }));
   await writeFile(path.join(data, 'app_session.json'), JSON.stringify({ openNotes: [{ noteId: id, contextId: null }], listOpen: false }));
   const port = await freePort();
   const app = spawn(binary, [], {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, WAYPOINT_DATA_DIR: data,
       WEBVIEW2_USER_DATA_FOLDER: path.join(data, 'webview'),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1` },
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1 --log-file="${path.join(data, 'webview-debug.log')}"` },
   });
   let logs = '';
   let spawnError;
@@ -74,8 +78,14 @@ async function runCase(failFirst) {
       } finally { clearTimeout(timer); }
     }
     expect(await line()).toBe('READY');
-    const blockedPath = path.join(noteDir, 'content.md.tmp');
+    const blockedPath = path.join(noteDir, settingsFailure ? 'settings.json.tmp' : 'content.md.tmp');
     if (failFirst) await mkdir(blockedPath);
+    if (settingsFailure) {
+      await page.locator('.slider').evaluate(element => {
+        element.value = '60';
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
     await page.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' latest native input'));
     await page.locator('.title-input').fill('Latest native title');
     helper.stdin.write('close\n');
@@ -93,7 +103,12 @@ async function runCase(failFirst) {
     const saved = await readFile(path.join(noteDir, 'content.md'), 'utf8');
     expect(saved).toContain('# Latest native title');
     expect(saved).toContain('latest native input');
-    console.log(`PASS: WM_CLOSE ${failFirst ? 'failure preserves editor; retry saves' : 'saves final pending input'}`);
+    const settings = JSON.parse(await readFile(path.join(noteDir, 'settings.json'), 'utf8'));
+    expect(settings.fontSize).toBe(19);
+    expect(settings.opacity).toBe(settingsFailure ? 0.6 : 0.8);
+    expect(settings.hotkey).toBe('LegacyKey');
+    expect(settings.future).toEqual({ keep: true });
+    console.log(`PASS: WM_CLOSE ${mode}; final input and unrelated settings preserved`);
   } catch (error) {
     console.error(logs.slice(-6000));
     throw error;
@@ -109,5 +124,6 @@ async function runCase(failFirst) {
 }
 
 console.log(`Isolated test artifacts: ${artifacts}`);
-await runCase(false);
-await runCase(true);
+await runCase('success');
+await runCase('content-retry');
+await runCase('settings-retry');

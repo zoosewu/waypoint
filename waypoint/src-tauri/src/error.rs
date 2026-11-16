@@ -3,6 +3,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error, Serialize)]
 pub enum WaypointError {
+    #[error("Invalid settings: {0}")]
+    InvalidSettings(String),
     #[error("IO error: {0}")]
     Io(String),
     #[error("JSON error: {0}")]

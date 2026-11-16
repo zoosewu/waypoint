@@ -8,13 +8,20 @@ async function mockNote(page: Page) {
       callbacks: {} as Record<number, (event: any) => unknown>, listeners: {} as Record<string, number>, nextId: 0,
       acks: [] as { requestId: string; error: string | null }[],
       settingsWrites: [] as any[],
+      failSettings: false,
+      storedSettings: { fontSize: 14, opacity: 1, passthrough: false, windowBounds: null } as any,
     };
     (window as any).__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "note-x" }, currentWebview: { label: "note-x", windowLabel: "note-x" } },
       invoke: async (cmd: string, args: any) => {
         if (cmd === "plugin:event|listen") { state.listeners[args.event] = args.handler; return 0; }
         if (cmd === "cmd_ack_note_flush") state.acks.push(args);
-        if (cmd === "save_note_settings") state.settingsWrites.push(args.settings);
+        if (cmd === "save_note_settings") {
+          state.settingsWrites.push(args.settings);
+          if (state.failSettings) throw new Error("settings disk full");
+          Object.assign(state.storedSettings, args.settings);
+          return { ...state.storedSettings };
+        }
         if (cmd === "plugin:window|outer_position") return { x: 240, y: 120 };
         if (cmd === "plugin:window|outer_size") return { width: 840, height: 600 };
         if (cmd === "plugin:window|scale_factor") return 2;
@@ -165,4 +172,42 @@ test("native timeout notification unlocks a successfully saved but unclosed edit
   await expect(page.locator(".title-input")).toBeEnabled();
   await expect(page.locator(".tiptap-editor")).toHaveAttribute("contenteditable", "true");
   await expect(page.getByRole("alert")).toContainText("等待儲存逾時");
+});
+
+test("rapid opacity changes flush as a partial update preserving native passthrough", async ({ page }) => {
+  await mockNote(page);
+  await page.locator(".slider").evaluate((element: HTMLInputElement) => {
+    for (const value of [25, 35, 85]) {
+      element.value = String(value);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    state.storedSettings.passthrough = true;
+    state.callbacks[state.listeners["waypoint://passthrough-changed"]]({ payload: ["note-x", true] });
+    await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: "partial-settings" });
+  });
+  const state = await page.evaluate(() => (window as any).__saveTest);
+  expect(state.settingsWrites).toHaveLength(1);
+  expect(state.settingsWrites[0]).toEqual({ opacity: 0.85, windowBounds: { x: 120, y: 60, width: 420, height: 300 } });
+  expect(state.storedSettings.passthrough).toBe(true);
+  expect(state.storedSettings.opacity).toBe(0.85);
+});
+
+test("settings failure blocks closing and retry preserves the pending opacity", async ({ page }) => {
+  await mockNote(page);
+  await page.evaluate(() => { (window as any).__saveTest.failSettings = true; });
+  await page.locator(".slider").evaluate((element: HTMLInputElement) => {
+    element.value = "55";
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.getByTitle("儲存並關閉", { exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("settings disk full");
+  expect(await page.evaluate(() => (window as any).__saveTest.closed)).toBe(false);
+  await expect(page.locator(".title-input")).toBeEnabled();
+  await page.evaluate(() => { (window as any).__saveTest.failSettings = false; });
+  await page.getByRole("button", { name: "重試儲存", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__saveTest.storedSettings.opacity)).toBe(0.55);
 });

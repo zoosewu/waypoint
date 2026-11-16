@@ -452,16 +452,15 @@ fn save_geometry_to_settings(win: &tauri::WebviewWindow, note_id: &str) {
     let logical_size = size.to_logical::<f64>(scale);
     let url = win.url().map(|u| u.to_string()).unwrap_or_default();
     let ctx = crate::commands::passthrough_cmd::parse_context_id_from_url(&url);
-    if let Ok(mut note) = crate::storage::notes::read_note(ctx.as_deref(), note_id) {
-        let bounds = crate::storage::notes::WindowBounds {
+    let bounds = crate::storage::notes::WindowBounds {
             x: logical_pos.x.round() as i32,
             y: logical_pos.y.round() as i32,
             width: logical_size.width.round() as u32,
             height: logical_size.height.round() as u32,
-        };
-        if note.settings.window_bounds.as_ref() == Some(&bounds) { return; }
-        note.settings.window_bounds = Some(bounds);
-        let _ = crate::storage::notes::save_settings(ctx.as_deref(), note_id, &note.settings);
+    };
+    if let Err(error) = crate::storage::notes::update_settings(ctx.as_deref(), note_id,
+        crate::storage::notes::NoteSettingsPatch { window_bounds: Some(bounds), ..Default::default() }) {
+        crate::write_log_line(&format!("save window bounds for {note_id}: {error}"));
     }
 }
 

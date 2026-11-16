@@ -44,8 +44,8 @@ test('字體大小 stepper + 會 dispatch save_note_settings', async ({ page }) 
   await page.waitForLoadState('networkidle');
   await page.locator('.editor-area').click({ button: 'right' });
   await page.locator('.context-menu [data-mi="font-size"] [data-act="inc"]').click();
-  await page.waitForTimeout(100);
-  expect(await page.evaluate(() => (window as any).__lastSavedFontSize)).toBe(15);
+  await expect(page.locator('.context-menu .num')).toHaveText('15');
+  await expect.poll(() => page.evaluate(() => (window as any).__lastSavedFontSize)).toBe(15);
 });
 
 test('刪除此筆記會走 ConfirmDialog → delete_note', async ({ page }) => {

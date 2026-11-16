@@ -35,9 +35,11 @@ pub fn cmd_set_passthrough(app: AppHandle, note_label: String, on: bool) -> Resu
         if let Some(note_id) = note_label.strip_prefix("note-") {
             let url_str = win.url().map(|u| u.to_string()).unwrap_or_default();
             let ctx = parse_context_id_from_url(&url_str);
-            if let Ok(mut note) = crate::storage::notes::read_note(ctx.as_deref(), note_id) {
-                note.settings.passthrough = on;
-                let _ = crate::storage::notes::save_settings(ctx.as_deref(), note_id, &note.settings);
+            if let Err(error) = crate::storage::notes::update_settings(ctx.as_deref(), note_id,
+                crate::storage::notes::NoteSettingsPatch { passthrough: Some(on), ..Default::default() }) {
+                let old = *app.state::<crate::state::AppState>().passthrough_state.lock().unwrap().get(&note_label).unwrap_or(&false);
+                let _ = win.set_ignore_cursor_events(old);
+                return Err(error.to_string());
             }
         }
     }

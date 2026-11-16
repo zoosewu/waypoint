@@ -1,5 +1,5 @@
 use crate::error::WaypointError;
-use crate::storage::notes::{self, Note, NoteSettings};
+use crate::storage::notes::{self, Note, NoteSettings, NoteSettingsPatch};
 use tauri::{AppHandle, Emitter, Manager};
 
 #[tauri::command]
@@ -26,9 +26,9 @@ pub fn save_content(context_id: Option<String>, note_id: String, content: String
 pub fn save_note_settings(
     context_id: Option<String>,
     note_id: String,
-    settings: NoteSettings,
-) -> Result<(), WaypointError> {
-    notes::save_settings(context_id.as_deref(), &note_id, &settings)
+    settings: NoteSettingsPatch,
+) -> Result<NoteSettings, WaypointError> {
+    notes::update_settings(context_id.as_deref(), &note_id, settings)
 }
 
 #[tauri::command]

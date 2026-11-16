@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher } from "svelte";
   export let opacity: number;
+  export let disabled = false;
   const dispatch = createEventDispatcher<{ change: number }>();
 
   function onInput(e: Event) {
@@ -13,6 +14,7 @@
   <span class="lbl">透明度</span>
   <input
     class="slider"
+    {disabled}
     type="range" min="10" max="100" step="5"
     value={Math.round(opacity * 100)}
     on:input={onInput}

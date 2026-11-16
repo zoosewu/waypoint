@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Note, NoteSettings, Session, AppConfig } from "./types";
+import type { Note, NoteSettings, NoteSettingsPatch, Session, AppConfig } from "./types";
 
 export const notes = {
   list: (contextId: string | null) =>
@@ -10,8 +10,8 @@ export const notes = {
     invoke<Note>("read_note", { contextId, noteId }),
   saveContent: (contextId: string | null, noteId: string, content: string) =>
     invoke<void>("save_content", { contextId, noteId, content }),
-  saveSettings: (contextId: string | null, noteId: string, settings: NoteSettings) =>
-    invoke<void>("save_note_settings", { contextId, noteId, settings }),
+  saveSettings: (contextId: string | null, noteId: string, settings: NoteSettingsPatch) =>
+    invoke<NoteSettings>("save_note_settings", { contextId, noteId, settings }),
   delete: (contextId: string | null, noteId: string) =>
     invoke<void>("delete_note", { contextId, noteId }),
   rename: (contextId: string | null, noteId: string, newTitle: string) =>
