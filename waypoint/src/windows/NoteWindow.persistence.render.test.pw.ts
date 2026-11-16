@@ -30,7 +30,12 @@ async function mockNote(page: Page) {
             await new Promise<void>(resolve => { state.release = resolve; });
           }
         }
-        if (cmd === "cmd_close_note_window") state.closed = true;
+        if (cmd === "cmd_close_note_window") {
+          await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: { requestId: "close-request", closing: true } });
+          const ack = state.acks.at(-1);
+          if (ack?.error) throw new Error(ack.error);
+          state.closed = true;
+        }
         if (cmd === "get_transparent_includes_text") return true;
         return null;
       },
@@ -53,6 +58,8 @@ test("closing waits for an in-flight save and then persists the newest title", a
   await page.getByTitle("儲存並關閉", { exact: true }).click();
   expect(await page.evaluate(() => (window as any).__saveTest.closed)).toBe(false);
   expect(await page.evaluate(() => (window as any).__saveTest.writes.length)).toBe(1);
+  await expect(page.locator(".title-input")).toBeDisabled();
+  await expect(page.locator(".tiptap-editor")).toHaveAttribute("contenteditable", "false");
   await page.evaluate(() => (window as any).__saveTest.release());
   await expect.poll(() => page.evaluate(() => (window as any).__saveTest.closed)).toBe(true);
   const writes = await page.evaluate(() => (window as any).__saveTest.writes as string[]);
@@ -127,4 +134,35 @@ test("flush stores logical geometry once and skips unchanged bounds", async ({ p
   const settings = await page.evaluate(() => (window as any).__saveTest.settingsWrites);
   expect(settings).toHaveLength(1);
   expect(settings[0].windowBounds).toEqual({ x: 120, y: 60, width: 420, height: 300 });
+});
+
+test("native close failure restores editing and preserves the newest title", async ({ page }) => {
+  await mockNote(page);
+  await page.evaluate(() => { (window as any).__saveTest.fail = true; });
+  await page.locator(".title-input").fill("Keep this title");
+  await page.getByTitle("儲存並關閉", { exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("無法關閉");
+  await expect(page.locator(".title-input")).toBeEnabled();
+  await expect(page.locator(".title-input")).toHaveValue("Keep this title");
+  await expect(page.locator(".tiptap-editor")).toHaveAttribute("contenteditable", "true");
+  expect(await page.evaluate(() => (window as any).__saveTest.closed)).toBe(false);
+  await page.evaluate(() => { (window as any).__saveTest.fail = false; });
+  await page.getByTitle("儲存並關閉", { exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__saveTest.closed)).toBe(true);
+});
+
+test("native timeout notification unlocks a successfully saved but unclosed editor", async ({ page }) => {
+  await mockNote(page);
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: { requestId: "timeout", closing: true } });
+  });
+  await expect(page.locator(".title-input")).toBeDisabled();
+  await page.evaluate(() => {
+    const state = (window as any).__saveTest;
+    state.callbacks[state.listeners["waypoint://note-close-failed"]]({ payload: "等待儲存逾時" });
+  });
+  await expect(page.locator(".title-input")).toBeEnabled();
+  await expect(page.locator(".tiptap-editor")).toHaveAttribute("contenteditable", "true");
+  await expect(page.getByRole("alert")).toContainText("等待儲存逾時");
 });

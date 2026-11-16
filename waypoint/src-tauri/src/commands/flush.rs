@@ -34,11 +34,20 @@ impl FlushRequests {
 
 pub async fn flush_notes(app: &AppHandle) -> Result<(), String> {
     let labels: HashSet<_> = app.webview_windows().into_keys().filter(|label| label.starts_with("note-")).collect();
+    flush_targets(app, labels, false).await
+}
+
+pub async fn flush_note_for_close(app: &AppHandle, label: String) -> Result<(), String> {
+    flush_targets(app, HashSet::from([label]), true).await
+}
+
+async fn flush_targets(app: &AppHandle, labels: HashSet<String>, closing: bool) -> Result<(), String> {
     let id = uuid::Uuid::new_v4().to_string();
     let requests = app.state::<FlushRequests>();
     let receiver = requests.begin(id.clone(), labels.clone());
     for label in labels {
-        if let Err(error) = app.emit_to(&label, "waypoint://flush-and-save-now", &id) {
+        let payload = serde_json::json!({ "requestId": id, "closing": closing });
+        if let Err(error) = app.emit_to(&label, "waypoint://flush-and-save-now", payload) {
             requests.remove(&id);
             return Err(error.to_string());
         }

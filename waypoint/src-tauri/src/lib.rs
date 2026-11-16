@@ -8,6 +8,7 @@ mod storage;
 pub mod taskbar;
 mod tray;
 mod window_cache;
+mod note_close;
 
 use state::AppState;
 use tauri::Listener;
@@ -109,6 +110,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState::default())
         .manage(commands::flush::FlushRequests::default())
+        .manage(note_close::CloseRequests::default())
         .on_page_load(|window, payload| {
             // 記錄 webview 載入事件，輔助定位「白屏」issue：可比對
             // 「open_list/note_window build OK」與「page load Started/Finished」之間是否中斷。
@@ -120,16 +122,24 @@ pub fn run() {
             ));
         })
         .on_window_event(|window, event| {
-            // 筆記視窗的 close-requested（含 Alt+F4）-> emit note-closed 給 list 做 session 記帳
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if let Some(id) = window.label().strip_prefix("note-") {
+                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    let id = id.to_string();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = note_close::close_note(app, id).await;
+                    });
+                }
+            }
+            // A cancelled/failed close must not clear session or cache membership.
+            if let tauri::WindowEvent::Destroyed = event {
                 let label = window.label().to_string();
                 if let Some(note_id) = label.strip_prefix("note-") {
                     let app = window.app_handle();
                     let state = app.state::<AppState>();
                     let eviction = state.window_cache.lock().unwrap().closed(note_id);
                     state.passthrough_state.lock().unwrap().remove(&label);
-                    // Alt+F4 / WM close path：Rust 端直接保存幾何，避免依賴 JS event 時序
-                    crate::hotkey::save_geometry_for_label(app, &label);
                     let context_id = {
                         let state = app.state::<crate::state::AppState>();
                         state

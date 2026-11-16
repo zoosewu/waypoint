@@ -52,7 +52,7 @@ fn close_context_windows(app: &AppHandle, context: &str) -> Result<(), WaypointE
     let ids: Vec<_> = app.state::<AppState>().open_notes_context.lock().unwrap().iter()
         .filter(|(_, ctx)| ctx.as_deref() == Some(context)).map(|(id, _)| id.clone()).collect();
     for id in ids {
-        crate::hotkey::cmd_close_note_window(app.clone(), id).map_err(WaypointError::Io)?;
+        crate::note_close::destroy_saved_note(app, &id).map_err(WaypointError::Io)?;
     }
     Ok(())
 }

@@ -12,6 +12,7 @@
   import type { Note } from "../lib/types";
   import { parseTitleContent, joinTitleContent } from "../lib/noteFormat";
   import { createContentSaver } from "../lib/contentSaver";
+  import { errorMessage } from "../lib/errors";
 
   export let noteId: string;
   export let contextId: string | null;
@@ -42,6 +43,14 @@
   let unlistenPassthrough: UnlistenFn | null = null;
   let unlistenRenamedFromList: UnlistenFn | null = null;
   let unlistenFlush: UnlistenFn | null = null;
+  let unlistenCloseFailed: UnlistenFn | null = null;
+  let isClosing = false;
+
+  function setClosing(value: boolean) {
+    isClosing = value;
+    if (value) menuOpen = false;
+    editorRef?.getEditor()?.setEditable(!value, false);
+  }
   let unlistenDeleted: UnlistenFn | null = null;
   let unlistenConfigChanged: UnlistenFn | null = null;
   let unlistenMove: UnlistenFn | null = null;
@@ -84,11 +93,23 @@
       }
     ).catch(() => null);
     // 結束 app 時主程序廣播 flush -> 立即 flushPendingSave
-    unlistenFlush = await listen<string>("waypoint://flush-and-save-now", async ({ payload: requestId }) => {
+    unlistenCloseFailed = await listen<string>("waypoint://note-close-failed", ({ payload }) => {
+      setClosing(false);
+      saveError = `無法關閉：${payload}`;
+    }).catch(() => null);
+    unlistenFlush = await listen<string | { requestId: string; closing: boolean }>("waypoint://flush-and-save-now", async ({ payload }) => {
+      const requestId = typeof payload === "string" ? payload : payload.requestId;
+      const closing = typeof payload === "object" && payload.closing;
+      if (closing) setClosing(true);
       let error: string | null = null;
       try { await flushPendingSave(); }
-      catch (cause) { error = String(cause); }
-      if (requestId) await windowsApi.acknowledgeFlush(requestId, error);
+      catch (cause) { error = errorMessage(cause); if (closing) setClosing(false); }
+      try {
+        if (requestId) await windowsApi.acknowledgeFlush(requestId, error);
+      } catch {
+        if (closing) setClosing(false);
+        saveError = "儲存回報失敗，請保留視窗並重試。";
+      }
     }).catch(() => null);
     // 筆記被刪除時（從列表或其他視窗）-> 強制關閉，不 flush/saveContent（檔案已不存在）
     unlistenDeleted = await listen<{ noteId: string; contextId: string | null }>(
@@ -96,7 +117,6 @@
       async (event) => {
         if (event.payload.noteId !== noteId) return;
         if ((event.payload.contextId ?? null) !== (contextId ?? null)) return;
-        await emit("note-closed", { noteId, contextId, isGlobal: contextId === null });
         await windowsApi.closeNote(noteId);
       }
     ).catch(() => null);
@@ -163,6 +183,7 @@
     unlistenPassthrough?.();
     unlistenRenamedFromList?.();
     unlistenFlush?.();
+    unlistenCloseFailed?.();
     unlistenDeleted?.();
     unlistenMove?.();
     unlistenResize?.();
@@ -218,6 +239,7 @@
   }
 
   function handleContextMenu(e: MouseEvent) {
+    if (isClosing) return;
     menuX = e.clientX;
     menuY = e.clientY;
     menuOpen = true;
@@ -243,9 +265,11 @@
   }
 
   async function handleClose() {
-    await flushPendingSave();
-    await emit("note-closed", { noteId, contextId, isGlobal: contextId === null });
-    await windowsApi.closeNote(noteId);
+    try { await windowsApi.closeNote(noteId); }
+    catch (error) {
+      setClosing(false);
+      saveError = `無法關閉：${errorMessage(error)}`;
+    }
   }
 
   async function handleMaximize() {
@@ -298,6 +322,7 @@
     <div class="title-row">
       <input
         class="title-input"
+        disabled={isClosing}
         type="text"
         placeholder="標題"
         value={title}

@@ -25,3 +25,18 @@ npm run test:e2e
 
 `--remote-debugging-port` 會破壞 Tauri 的 `http://tauri.localhost` asset scheme，
 WebView2 導頁失敗。tauri-driver 走 WebDriver 協議，無此問題。
+
+## Windows 原生關窗回歸測試
+
+`npm run test:native-close` 使用真正的 WebView2 與 Windows `WM_CLOSE`，檢查最後輸入的儲存，以及寫入失敗後保留視窗並重試。不需要 tauri-driver/msedgedriver。請先關閉其他 Waypoint 實例，避免 single-instance 插件把測試交給既有程式。
+
+```powershell
+# 在 waypoint 目錄，先建置正式前端與使用內嵌資源的 debug binary
+npm run build
+cd src-tauri
+cargo build --locked --offline --features tauri/custom-protocol --bin waypoint
+cd ..
+npm run test:native-close
+```
+
+可用 `WAYPOINT_BINARY` 指定另一份測試 binary。測試啟動獨立的資料目錄及 WebView2 profile，只向該次啟動的 PID 傳送原生關窗訊息，並在結束時清理自己的程序。資料與 log 留在 repository 的 `.tools/native-close-*`，方便失敗分析。測試會暫時開啟本機 CDP 連接埠，僅供此隔離測試使用。這項測試驗證原生關窗事件，不等同於所有平台的鍵盤 Alt+F4／視窗管理員行為已驗證。

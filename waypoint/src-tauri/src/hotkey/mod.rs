@@ -403,21 +403,8 @@ pub fn cmd_collapse_all(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn cmd_close_note_window(app: AppHandle, note_id: String) -> Result<(), String> {
-    let label = format!("note-{}", note_id);
-    if let Some(win) = app.get_webview_window(&label) {
-        // 關窗前 Rust 端直接讀 OS 位置/大小寫進 settings.window_bounds。
-        // 不依賴 JS event 時序（onMoved 對 programmatic set_position 不一定 fire；
-        // emit_to + flushPendingSave 也有 async timing 問題）。
-        save_geometry_to_settings(&win, &note_id);
-        win.close().map_err(|e| e.to_string())?;
-    }
-    // 清掉 passthrough_state map 對應 entry：webview 已銷毀，新開的 webview
-    // ignore_cursor_events 預設 false；若留陳舊 true，user 按穿透 hotkey 時會
-    // 被 target_state 判定為 all-on → 目標 off → 沒視覺變化讓 user 以為 hotkey 失效。
-    let state = app.state::<crate::state::AppState>();
-    state.passthrough_state.lock().unwrap().remove(&label);
-    Ok(())
+pub async fn cmd_close_note_window(app: AppHandle, note_id: String) -> Result<(), String> {
+    crate::note_close::close_note(app, note_id).await
 }
 
 /// Suspend editors only after all webviews confirm their pending writes completed.
@@ -436,7 +423,7 @@ pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>) -> 
         let mut close_error = None;
         for evicted in evictions {
             if let Some(old) = app.get_webview_window(&format!("note-{evicted}")) {
-                if let Err(error) = old.close() {
+                if let Err(error) = old.destroy() {
                     let context = state.open_notes_context.lock().unwrap().get(&evicted).cloned().flatten();
                     if let Some(context) = context {
                         state.window_cache.lock().unwrap().cancel_eviction(&evicted, context);
@@ -487,7 +474,10 @@ pub fn save_geometry_for_label(app: &AppHandle, label: &str) {
 
 /// 用 label 關閉視窗（close）——前端不依賴 getCurrentWindow()
 #[tauri::command]
-pub fn cmd_close_window(app: AppHandle, label: String) -> Result<(), String> {
+pub async fn cmd_close_window(app: AppHandle, label: String) -> Result<(), String> {
+    if let Some(id) = label.strip_prefix("note-") {
+        return crate::note_close::close_note(app.clone(), id.to_string()).await;
+    }
     if let Some(win) = app.get_webview_window(&label) {
         win.close().map_err(|e| e.to_string())?;
     }

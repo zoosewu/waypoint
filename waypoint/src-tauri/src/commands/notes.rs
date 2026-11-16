@@ -41,7 +41,7 @@ pub async fn delete_note(
     // Rust 權威關窗：避免依賴 JS listener registration 時序
     let label = format!("note-{}", note_id);
     if let Some(win) = app.get_webview_window(&label) {
-        let _ = win.close();
+        win.destroy().map_err(|error| WaypointError::Io(error.to_string()))?;
     }
     let _ = app.emit("waypoint://note-deleted", serde_json::json!({
         "noteId": note_id,
@@ -64,7 +64,7 @@ pub fn duplicate_note(src_context_id: Option<String>, src_note_id: String, dst_c
 pub async fn move_note(app: AppHandle, src_context_id: Option<String>, note_id: String, dst_context_id: Option<String>) -> Result<(), WaypointError> {
     if src_context_id == dst_context_id { return Ok(()); }
     crate::commands::flush::flush_notes(&app).await.map_err(WaypointError::Io)?;
-    crate::hotkey::cmd_close_note_window(app, note_id.clone()).map_err(WaypointError::Io)?;
+    crate::note_close::destroy_saved_note(&app, &note_id).map_err(WaypointError::Io)?;
     notes::move_note(src_context_id.as_deref(), &note_id, dst_context_id.as_deref())
 }
 

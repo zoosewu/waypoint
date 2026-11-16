@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:render": "playwright test",
-    "test:e2e": "wdio run e2e/wdio.conf.js"
+    "test:e2e": "wdio run e2e/wdio.conf.js",
+    "test:native-close": "node e2e/native-close.mjs"
   },
   "license": "MIT",
   "dependencies": {
