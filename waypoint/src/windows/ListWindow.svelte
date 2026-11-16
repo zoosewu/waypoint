@@ -16,6 +16,8 @@
   let unlistenTitleChanged: (() => void) | null = null;
   let unlistenDeleted: (() => void) | null = null;
   let unlistenContextChanged: (() => void) | null = null;
+  let actionError = "";
+  let retryAction: () => Promise<void> = async () => {};
 
   async function loadContextAndSession(preserveGlobals = false) {
     currentContextId = await contextApi.getActive();
@@ -35,12 +37,12 @@
     if (!preserveGlobals) openGlobalNoteIds = sess.openGlobalNotes;
     if (currentContextId) {
       for (const nId of sess.openContextNotes) {
-        await windowsApi.openNote(nId, currentContextId);
+        await windowsApi.restoreNote(nId, currentContextId);
       }
     }
     if (!preserveGlobals) {
       for (const nId of sess.openGlobalNotes) {
-        await windowsApi.openNote(nId, null);
+        await windowsApi.restoreNote(nId, null);
       }
     }
   }
@@ -112,18 +114,13 @@
       switching = true;
       try {
         while (true) {
-          await emit("waypoint://flush-and-save-now");
-          await new Promise((r) => setTimeout(r, 200));
           // Rapid A → B → A focus changes need no window teardown.
           if (await contextApi.getActive() === currentContextId) break;
           await sessionApi.save(currentContextId ?? "_global_only_", {
             openContextNotes: currentContextId ? openContextNoteIds : [],
             openGlobalNotes: openGlobalNoteIds,
           });
-          const notesToClose = [...openContextNoteIds];
-          for (const nId of notesToClose) {
-            await windowsApi.closeNote(nId).catch(() => {});
-          }
+          await windowsApi.suspendNotes([...openContextNoteIds]);
           openContextNoteIds = [];
           // Global editors keep their webview, selection and scroll position.
           await loadContextAndSession(true);
@@ -132,6 +129,10 @@
           if (pendingCtx === null || pendingCtx === currentContextId) break;
           pendingCtx = null;
         }
+        actionError = "";
+      } catch (error) {
+        actionError = `切換失敗：${String(error)}`;
+        retryAction = performContextSwitch;
       } finally {
         switching = false;
       }
@@ -176,7 +177,13 @@
   }
 
   function minimizeList() { windowsApi.minimizeWindow("list").catch(() => {}); }
-  function quitApp() { windowsApi.exitAppWithFlush().catch(() => windowsApi.exitApp().catch(() => {})); }
+  async function quitApp() {
+    try { await windowsApi.exitAppWithFlush(); }
+    catch (error) {
+      actionError = `無法結束：${String(error)}`;
+      retryAction = quitApp;
+    }
+  }
 
   async function reloadLists() {
     const requestedContext = currentContextId;
@@ -206,6 +213,9 @@
   </DraggableTitlebar>
 
   <div class="list-body">
+    {#if actionError}
+      <div role="alert">{actionError} <button on:click={() => retryAction()}>重試</button></div>
+    {/if}
     <GlobalSection
       notes={$globalNotes}
       openNoteIds={openGlobalNoteIds}

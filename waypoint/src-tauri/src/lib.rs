@@ -7,6 +7,7 @@ mod state;
 mod storage;
 pub mod taskbar;
 mod tray;
+mod window_cache;
 
 use state::AppState;
 use tauri::Listener;
@@ -107,6 +108,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState::default())
+        .manage(commands::flush::FlushRequests::default())
         .on_page_load(|window, payload| {
             // 記錄 webview 載入事件，輔助定位「白屏」issue：可比對
             // 「open_list/note_window build OK」與「page load Started/Finished」之間是否中斷。
@@ -123,6 +125,9 @@ pub fn run() {
                 let label = window.label().to_string();
                 if let Some(note_id) = label.strip_prefix("note-") {
                     let app = window.app_handle();
+                    let state = app.state::<AppState>();
+                    let eviction = state.window_cache.lock().unwrap().closed(note_id);
+                    state.passthrough_state.lock().unwrap().remove(&label);
                     // Alt+F4 / WM close path：Rust 端直接保存幾何，避免依賴 JS event 時序
                     crate::hotkey::save_geometry_for_label(app, &label);
                     let context_id = {
@@ -135,6 +140,7 @@ pub fn run() {
                             .flatten()
                     };
                     let is_global = context_id.is_none();
+                    if eviction { return; }
                     let _ = tauri::Emitter::emit(app, "note-closed", serde_json::json!({
                         "noteId": note_id,
                         "contextId": context_id,
@@ -169,8 +175,11 @@ pub fn run() {
             commands::config_cmd::is_autostart_supported,
             commands::config_cmd::set_autostart,
             hotkey::cmd_open_note_window,
+            hotkey::cmd_restore_note_window,
             hotkey::cmd_collapse_all,
             hotkey::cmd_close_note_window,
+            hotkey::cmd_suspend_note_windows,
+            commands::flush::cmd_ack_note_flush,
             hotkey::cmd_close_window,
             hotkey::cmd_hide_window,
             hotkey::cmd_minimize_window,

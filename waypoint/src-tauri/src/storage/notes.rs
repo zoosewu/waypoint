@@ -19,7 +19,7 @@ pub struct NoteSettings {
     pub passthrough: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WindowBounds {
     pub x: i32,
     pub y: i32,

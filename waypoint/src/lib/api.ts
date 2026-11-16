@@ -67,9 +67,15 @@ export const passthrough = {
 export const windows = {
   openNote: (noteId: string, contextId: string | null) =>
     invoke<void>("cmd_open_note_window", { noteId, contextId }),
+  restoreNote: (noteId: string, contextId: string | null) =>
+    invoke<void>("cmd_restore_note_window", { noteId, contextId }),
   collapseAll: () => invoke<void>("cmd_collapse_all"),
   closeNote: (noteId: string) =>
     invoke<void>("cmd_close_note_window", { noteId }),
+  suspendNotes: (noteIds: string[]) =>
+    invoke<void>("cmd_suspend_note_windows", { noteIds }),
+  acknowledgeFlush: (requestId: string, error: string | null) =>
+    invoke<void>("cmd_ack_note_flush", { requestId, error }),
   openSettings: () => invoke<void>("cmd_open_settings"),
   /** 用 label 關閉視窗（不依賴 getCurrentWindow()）*/
   closeWindow: (label: string) => invoke<void>("cmd_close_window", { label }),
@@ -89,7 +95,7 @@ export const windows = {
   startDragging: (label: string) => invoke<void>("cmd_start_dragging", { label }),
   /** 完全結束 Waypoint */
   exitApp: () => invoke<void>("cmd_exit_app"),
-  /** 結束 Waypoint 前先廣播 flush，留 ~300ms 給筆記視窗寫入 */
+  /** 等所有筆記確認儲存完成才退出；失敗時保留程式。 */
   exitAppWithFlush: () => invoke<void>("cmd_exit_app_with_flush"),
   /** 快照目前開啟視窗 → 重新啟動 binary → 退出目前 process */
   restartApp: () => invoke<void>("cmd_restart_app"),

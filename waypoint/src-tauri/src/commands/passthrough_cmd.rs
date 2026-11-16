@@ -21,7 +21,8 @@ pub fn parse_context_id_from_url(url: &str) -> Option<String> {
 fn collect_note_labels(app: &AppHandle) -> Vec<String> {
     app.webview_windows()
         .into_iter()
-        .filter(|(label, _)| label.starts_with("note-"))
+        .filter(|(label, _)| label.strip_prefix("note-").is_some_and(|id|
+            !app.state::<crate::state::AppState>().window_cache.lock().unwrap().is_hidden(id)))
         .map(|(label, _)| label)
         .collect()
 }
@@ -69,6 +70,7 @@ pub fn cmd_toggle_passthrough_global(app: AppHandle) -> Result<(), String> {
     };
     let target = target_state(&states);
     let state = app.state::<crate::state::AppState>();
+    state.global_passthrough.store(target, std::sync::atomic::Ordering::SeqCst);
     if target {
         // going on：snapshot 當下 list_open，Rust 端直接 hide list（不走
         // cmd_hide_window，避免 active_mode 被設 false 導致 foreground_watcher
@@ -110,6 +112,11 @@ pub fn cmd_toggle_passthrough_global(app: AppHandle) -> Result<(), String> {
                 for (delay_ms, emit_cursor) in [(350u64, true), (700u64, true)] {
                     std::thread::sleep(std::time::Duration::from_millis(delay_ms));
                     if let Some(win) = app_clone.get_webview_window(&label) {
+                        let state = app_clone.state::<crate::state::AppState>();
+                        if !state.active_mode.load(std::sync::atomic::Ordering::SeqCst)
+                            || state.window_cache.lock().unwrap().is_hidden(&note_id) {
+                            break;
+                        }
                         let _ = win.show();
                         let _ = win.unminimize();
                         let _ = win.set_always_on_top(false);

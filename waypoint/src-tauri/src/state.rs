@@ -22,6 +22,8 @@ pub struct AppState {
     /// CollapseAll / list ✕）後為 false，使用者切換 app 不再觸發筆記跳動。
     /// 啟動時預設 true（vc 用戶體感「剛開就應該開始追蹤」）。
     pub active_mode: AtomicBool,
+    pub window_cache: Mutex<crate::window_cache::WindowCache>,
+    pub global_passthrough: AtomicBool,
 }
 
 impl Default for AppState {
@@ -36,6 +38,8 @@ impl Default for AppState {
             open_notes_context: Mutex::new(HashMap::new()),
             last_edited_per_context: Mutex::new(HashMap::new()),
             active_mode: AtomicBool::new(true),
+            window_cache: Mutex::new(crate::window_cache::WindowCache::default()),
+            global_passthrough: AtomicBool::new(false),
         }
     }
 }

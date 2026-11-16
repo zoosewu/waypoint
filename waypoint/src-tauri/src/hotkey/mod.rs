@@ -245,6 +245,7 @@ fn force_raise(win: &tauri::WebviewWindow) {
         // set_always_on_top + set_focus 不會 raise。
         for delay_ms in [120u64, 350u64, 700u64, 1500u64] {
             std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            if !win_clone.is_visible().unwrap_or(false) { break; }
             let _ = win_clone.unminimize();
             let _ = win_clone.set_always_on_top(false);
             let _ = win_clone.set_always_on_top(true);
@@ -317,6 +318,10 @@ pub fn collapse_all_waypoint_windows(app: &AppHandle) {
 }
 
 pub fn open_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>) -> tauri::Result<()> {
+    build_note_window(app, note_id, context_id, true)
+}
+
+fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, focus: bool) -> tauri::Result<()> {
     let label = format!("note-{}", note_id);
     // 記錄 noteId→contextId，給 on_window_event 在 close-requested 時用
     if let Ok(mut map) = app
@@ -327,8 +332,18 @@ pub fn open_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>
         map.insert(note_id.to_string(), context_id.map(|s| s.to_string()));
     }
     if let Some(win) = app.get_webview_window(&label) {
+        let state = app.state::<AppState>();
+        if state.window_cache.lock().unwrap().is_hidden(note_id) {
+            let target = state.global_passthrough.load(Ordering::SeqCst);
+            let old = *state.passthrough_state.lock().unwrap().get(&label).unwrap_or(&false);
+            if old != target {
+                crate::commands::passthrough_cmd::cmd_set_passthrough(app.clone(), label.clone(), target)
+                    .map_err(|error| tauri::Error::Io(std::io::Error::other(error)))?;
+            }
+        }
         win.show()?;
-        force_raise(&win);
+        app.state::<AppState>().window_cache.lock().unwrap().forget(note_id);
+        if focus { force_raise(&win); }
         // re-show 也要 refresh_taskbar_visibility：避免 collapse 後重開 note 工作列消失。
         crate::taskbar::refresh_taskbar_visibility(app);
         return Ok(());
@@ -342,6 +357,7 @@ pub fn open_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>
         .resizable(true)
         .decorations(false)
         .always_on_top(true)
+        .focused(focus)
         .skip_taskbar(true)
         .transparent(true)
         // background_color(透明) → webview 自身底色 (HTML 載入前) 也是 alpha=0；
@@ -377,6 +393,11 @@ pub async fn cmd_open_note_window(app: AppHandle, note_id: String, context_id: O
 }
 
 #[tauri::command]
+pub async fn cmd_restore_note_window(app: AppHandle, note_id: String, context_id: Option<String>) -> Result<(), String> {
+    build_note_window(&app, &note_id, context_id.as_deref(), false).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn cmd_collapse_all(app: AppHandle) {
     collapse_all_waypoint_windows(&app);
 }
@@ -399,6 +420,39 @@ pub fn cmd_close_note_window(app: AppHandle, note_id: String) -> Result<(), Stri
     Ok(())
 }
 
+/// Suspend editors only after all webviews confirm their pending writes completed.
+#[tauri::command]
+pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>) -> Result<(), String> {
+    crate::commands::flush::flush_notes(&app).await?;
+    let state = app.state::<AppState>();
+    if !state.active_mode.load(Ordering::SeqCst) { return Err("Waypoint 已收起，取消切換。".into()); }
+    for id in note_ids {
+        let context = state.open_notes_context.lock().unwrap().get(&id).cloned().flatten();
+        let Some(context) = context else { continue }; // Global editors stay visible.
+        let Some(win) = app.get_webview_window(&format!("note-{id}")) else { continue };
+        save_geometry_to_settings(&win, &id);
+        win.hide().map_err(|error| error.to_string())?;
+        let evictions = state.window_cache.lock().unwrap().suspend(id, context);
+        let mut close_error = None;
+        for evicted in evictions {
+            if let Some(old) = app.get_webview_window(&format!("note-{evicted}")) {
+                if let Err(error) = old.close() {
+                    let context = state.open_notes_context.lock().unwrap().get(&evicted).cloned().flatten();
+                    if let Some(context) = context {
+                        state.window_cache.lock().unwrap().cancel_eviction(&evicted, context);
+                    }
+                    close_error = Some(error.to_string());
+                }
+            } else {
+                state.window_cache.lock().unwrap().closed(&evicted);
+            }
+        }
+        if let Some(error) = close_error { return Err(error); }
+    }
+    crate::taskbar::refresh_taskbar_visibility(&app);
+    Ok(())
+}
+
 fn save_geometry_to_settings(win: &tauri::WebviewWindow, note_id: &str) {
     let pos = match win.outer_position() { Ok(p) => p, Err(_) => return };
     let size = match win.outer_size() { Ok(s) => s, Err(_) => return };
@@ -412,12 +466,14 @@ fn save_geometry_to_settings(win: &tauri::WebviewWindow, note_id: &str) {
     let url = win.url().map(|u| u.to_string()).unwrap_or_default();
     let ctx = crate::commands::passthrough_cmd::parse_context_id_from_url(&url);
     if let Ok(mut note) = crate::storage::notes::read_note(ctx.as_deref(), note_id) {
-        note.settings.window_bounds = Some(crate::storage::notes::WindowBounds {
+        let bounds = crate::storage::notes::WindowBounds {
             x: logical_pos.x.round() as i32,
             y: logical_pos.y.round() as i32,
             width: logical_size.width.round() as u32,
             height: logical_size.height.round() as u32,
-        });
+        };
+        if note.settings.window_bounds.as_ref() == Some(&bounds) { return; }
+        note.settings.window_bounds = Some(bounds);
         let _ = crate::storage::notes::save_settings(ctx.as_deref(), note_id, &note.settings);
     }
 }
@@ -509,15 +565,12 @@ pub fn cmd_exit_app(app: AppHandle) {
     app.exit(0);
 }
 
-/// 完全結束 Waypoint 前先廣播 flush-and-save-now 給所有 note 視窗，
-/// 等指定毫秒讓前端寫入再退出。300ms 足夠 debounce(100ms) + atomic write 完成。
+/// Exit only after every live editor acknowledges its save; failure keeps the app running.
 #[tauri::command]
-pub fn cmd_exit_app_with_flush(app: AppHandle) {
-    let _ = app.emit("waypoint://flush-and-save-now", ());
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        app.exit(0);
-    });
+pub async fn cmd_exit_app_with_flush(app: AppHandle) -> Result<(), String> {
+    crate::commands::flush::flush_notes(&app).await?;
+    app.exit(0);
+    Ok(())
 }
 
 /// 快照當下所有 waypoint 視窗狀態（note-* 與 list）。
@@ -563,7 +616,8 @@ pub fn snapshot_open_windows(app: &AppHandle) -> crate::storage::app_session::Ap
 ///
 /// 啟動時 lib.rs 會讀 app_session.json 並還原這些視窗。
 #[tauri::command]
-pub fn cmd_restart_app(app: AppHandle) -> Result<(), String> {
+pub async fn cmd_restart_app(app: AppHandle) -> Result<(), String> {
+    crate::commands::flush::flush_notes(&app).await?;
     let snapshot = snapshot_open_windows(&app);
     crate::storage::app_session::save(&snapshot).map_err(|e| e.to_string())?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -614,7 +668,7 @@ mod tests {
     fn note_window_builder_sets_always_on_top() {
         let src = include_str!("mod.rs").replace("\r\n", "\n");
         // 找到 open_note_window 區段，要求 .always_on_top(true)
-        let start = src.find("pub fn open_note_window").expect("open_note_window must exist");
+        let start = src.find("fn build_note_window").expect("note builder must exist");
         let end = src[start..].find("\n}\n").expect("function must close") + start;
         let body = &src[start..end];
         assert!(
@@ -626,7 +680,7 @@ mod tests {
     #[test]
     fn open_note_window_sets_transparent() {
         let src = include_str!("./mod.rs").replace("\r\n", "\n");
-        let start = src.find("pub fn open_note_window").expect("open_note_window must exist");
+        let start = src.find("fn build_note_window").expect("note builder must exist");
         let end = src[start..].find("\n}\n").map(|i| start + i).unwrap_or(src.len());
         let body = &src[start..end];
         assert!(

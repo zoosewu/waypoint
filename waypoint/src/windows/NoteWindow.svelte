@@ -84,8 +84,11 @@
       }
     ).catch(() => null);
     // 結束 app 時主程序廣播 flush -> 立即 flushPendingSave
-    unlistenFlush = await listen("waypoint://flush-and-save-now", async () => {
-      await flushPendingSave();
+    unlistenFlush = await listen<string>("waypoint://flush-and-save-now", async ({ payload: requestId }) => {
+      let error: string | null = null;
+      try { await flushPendingSave(); }
+      catch (cause) { error = String(cause); }
+      if (requestId) await windowsApi.acknowledgeFlush(requestId, error);
     }).catch(() => null);
     // 筆記被刪除時（從列表或其他視窗）-> 強制關閉，不 flush/saveContent（檔案已不存在）
     unlistenDeleted = await listen<{ noteId: string; contextId: string | null }>(
@@ -105,12 +108,18 @@
     saveGeometry = async () => {
       if (!note) return;
       try {
-        const pos = await win.outerPosition();
-        const size = await win.outerSize();
-        const bounds = { x: pos.x, y: pos.y, width: size.width, height: size.height };
+        const [pos, size, scale] = await Promise.all([win.outerPosition(), win.outerSize(), win.scaleFactor()]);
+        if (!Number.isFinite(scale) || scale <= 0) return;
+        const bounds = {
+          x: Math.round(pos.x / scale), y: Math.round(pos.y / scale),
+          width: Math.round(size.width / scale), height: Math.round(size.height / scale),
+        };
+        const previous = note.settings.windowBounds;
+        if (previous && previous.x === bounds.x && previous.y === bounds.y
+          && previous.width === bounds.width && previous.height === bounds.height) return;
         const next = { ...note.settings, windowBounds: bounds };
-        note = { ...note, settings: next };
         await notesApi.saveSettings(contextId, noteId, next);
+        note = { ...note, settings: { ...note.settings, windowBounds: bounds } };
       } catch {
         /* 視窗剛關掉等情境，吞 */
       }

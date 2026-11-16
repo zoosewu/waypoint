@@ -5,10 +5,19 @@ async function mockNote(page: Page) {
     const state = (window as any).__saveTest = {
       writes: [] as string[], closed: false, hold: false, fail: false,
       release: null as (() => void) | null,
+      callbacks: {} as Record<number, (event: any) => unknown>, listeners: {} as Record<string, number>, nextId: 0,
+      acks: [] as { requestId: string; error: string | null }[],
+      settingsWrites: [] as any[],
     };
     (window as any).__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "note-x" }, currentWebview: { label: "note-x", windowLabel: "note-x" } },
       invoke: async (cmd: string, args: any) => {
+        if (cmd === "plugin:event|listen") { state.listeners[args.event] = args.handler; return 0; }
+        if (cmd === "cmd_ack_note_flush") state.acks.push(args);
+        if (cmd === "save_note_settings") state.settingsWrites.push(args.settings);
+        if (cmd === "plugin:window|outer_position") return { x: 240, y: 120 };
+        if (cmd === "plugin:window|outer_size") return { width: 840, height: 600 };
+        if (cmd === "plugin:window|scale_factor") return 2;
         if (cmd === "read_note") return {
           id: "x", contextId: null, title: "Original", content: "# Original\nbody",
           settings: { fontSize: 14, opacity: 1, hotkey: null, windowBounds: null, passthrough: false },
@@ -25,7 +34,8 @@ async function mockNote(page: Page) {
         if (cmd === "get_transparent_includes_text") return true;
         return null;
       },
-      transformCallback: () => 0, unregisterCallback: () => {}, convertFileSrc: (s: string) => s,
+      transformCallback: (fn: (event: any) => unknown) => { const id = ++state.nextId; state.callbacks[id] = fn; return id; },
+      unregisterCallback: () => {}, convertFileSrc: (s: string) => s,
     };
   });
   await page.goto("/#view=note&noteId=x");
@@ -73,4 +83,48 @@ test("editor keeps underline formatting without duplicate extensions", async ({ 
   });
   expect(html).toContain("<u>underlined</u>");
   expect(warnings.some(message => message.includes("Duplicate extension names"))).toBe(false);
+});
+
+test("flush acknowledgement waits for the outstanding disk write", async ({ page }) => {
+  await mockNote(page);
+  await page.evaluate(() => { (window as any).__saveTest.hold = true; });
+  await page.locator(".title-input").fill("Pending flush");
+  await expect.poll(() => page.evaluate(() => Boolean((window as any).__saveTest.release))).toBe(true);
+  await page.evaluate(() => {
+    const state = (window as any).__saveTest;
+    state.flushPromise = state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: "request-1" });
+  });
+  expect(await page.evaluate(() => (window as any).__saveTest.acks)).toEqual([]);
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    state.release();
+    await state.flushPromise;
+  });
+  expect(await page.evaluate(() => (window as any).__saveTest.acks)).toEqual([{ requestId: "request-1", error: null }]);
+});
+
+test("flush failure is acknowledged as an error", async ({ page }) => {
+  await mockNote(page);
+  await page.evaluate(() => { (window as any).__saveTest.fail = true; });
+  await page.locator(".title-input").fill("Unsaved flush");
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: "failed-request" });
+  });
+  const acks = await page.evaluate(() => (window as any).__saveTest.acks);
+  expect(acks).toEqual([{ requestId: "failed-request", error: expect.stringContaining("disk full") }]);
+  await expect(page.getByRole("alert")).toContainText("儲存失敗");
+});
+
+test("flush stores logical geometry once and skips unchanged bounds", async ({ page }) => {
+  await mockNote(page);
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    const flush = state.callbacks[state.listeners["waypoint://flush-and-save-now"]];
+    await flush({ payload: "geometry-1" });
+    await flush({ payload: "geometry-2" });
+  });
+  const settings = await page.evaluate(() => (window as any).__saveTest.settingsWrites);
+  expect(settings).toHaveLength(1);
+  expect(settings[0].windowBounds).toEqual({ x: 120, y: 60, width: 420, height: 300 });
 });

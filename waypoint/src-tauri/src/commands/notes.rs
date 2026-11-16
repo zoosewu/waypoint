@@ -61,7 +61,10 @@ pub fn duplicate_note(src_context_id: Option<String>, src_note_id: String, dst_c
 }
 
 #[tauri::command]
-pub fn move_note(src_context_id: Option<String>, note_id: String, dst_context_id: Option<String>) -> Result<(), WaypointError> {
+pub async fn move_note(app: AppHandle, src_context_id: Option<String>, note_id: String, dst_context_id: Option<String>) -> Result<(), WaypointError> {
+    if src_context_id == dst_context_id { return Ok(()); }
+    crate::commands::flush::flush_notes(&app).await.map_err(WaypointError::Io)?;
+    crate::hotkey::cmd_close_note_window(app, note_id.clone()).map_err(WaypointError::Io)?;
     notes::move_note(src_context_id.as_deref(), &note_id, dst_context_id.as_deref())
 }
 
