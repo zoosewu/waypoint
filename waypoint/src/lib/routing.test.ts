@@ -1,20 +1,18 @@
 import { describe, it, expect } from "vitest";
-import type { ViewType } from "./types";
-
-// 測試 +page.svelte 中 URL params 解析邏輯
-function parseRouteParams(search: string): {
-  view: ViewType;
-  noteId: string | null;
-  contextId: string | null;
-} {
-  const params = new URLSearchParams(search);
-  const view = (params.get("view") ?? "list") as ViewType;
-  const noteId = params.get("noteId");
-  const contextId = params.get("contextId");
-  return { view, noteId, contextId };
-}
+import { parseRouteParams } from "./routing";
 
 describe("route URL param parsing", () => {
+  it("accepts native hashes and encoded context names", () => {
+    expect(parseRouteParams("#view=note&noteId=x&contextId=%E7%AD%86%E8%A8%98")).toEqual({
+      view: "note", noteId: "x", contextId: "筆記",
+    });
+  });
+
+  it("falls back to list for invalid or incomplete routes", () => {
+    for (const hash of ["#view=unknown", "#view=note", "#view=note&noteId="]) {
+      expect(parseRouteParams(hash).view).toBe("list");
+    }
+  });
   it("預設 view 為 list", () => {
     const { view, noteId, contextId } = parseRouteParams("");
     expect(view).toBe("list");

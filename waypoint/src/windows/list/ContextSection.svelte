@@ -68,6 +68,7 @@
     const note = await notesApi.create(contextId, "New Note");
     notes = [...notes, note];
     await notesApi.setOrder(contextId, notes.map((n) => n.id));
+    dispatch("changed");
   }
 
   function handleOpened(e: CustomEvent) {

@@ -20,6 +20,7 @@
     // 附加到 order 尾端
     const order = notes.map((n) => n.id);
     await notesApi.setOrder(null, order);
+    dispatch("changed");
   }
 
   function handleOpened(e: CustomEvent) {

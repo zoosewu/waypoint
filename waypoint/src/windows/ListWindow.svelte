@@ -15,33 +15,33 @@
   let unlistenShown: (() => void) | null = null;
   let unlistenTitleChanged: (() => void) | null = null;
   let unlistenDeleted: (() => void) | null = null;
-  let unlistenPassthroughOn: (() => void) | null = null;
   let unlistenContextChanged: (() => void) | null = null;
 
-  async function loadContextAndSession() {
+  async function loadContextAndSession(preserveGlobals = false) {
     currentContextId = await contextApi.getActive();
     activeContextId.set(currentContextId);
 
-    const [globals, contexts] = await Promise.all([
+    const [globals, contexts, sess] = await Promise.all([
       notesApi.list(null),
       currentContextId ? notesApi.list(currentContextId) : Promise.resolve([]),
+      sessionApi.load(currentContextId ?? "_global_only_"),
     ]);
     globalNotes.set(globals);
     contextNotes.set(contexts);
 
     // detector 失敗時 currentContextId=null，仍要記錄/還原全域筆記。
     // 用 "_global_only_" 這個 session key 專存全域筆記列表（reserved 不會跟真實 context 撞）。
-    const sessionKey = currentContextId ?? "_global_only_";
-    const sess = await sessionApi.load(sessionKey);
     openContextNoteIds = currentContextId ? sess.openContextNotes : [];
-    openGlobalNoteIds = sess.openGlobalNotes;
+    if (!preserveGlobals) openGlobalNoteIds = sess.openGlobalNotes;
     if (currentContextId) {
       for (const nId of sess.openContextNotes) {
         await windowsApi.openNote(nId, currentContextId);
       }
     }
-    for (const nId of sess.openGlobalNotes) {
-      await windowsApi.openNote(nId, null);
+    if (!preserveGlobals) {
+      for (const nId of sess.openGlobalNotes) {
+        await windowsApi.openNote(nId, null);
+      }
     }
   }
 
@@ -79,9 +79,12 @@
       await loadContextAndSession();
     });
 
-    // NoteWindow 改名 -> 重新載入清單
-    unlistenTitleChanged = await listen("waypoint://note-title-changed", async () => {
-      await reloadLists();
+    // The event contains the title: no need to read every note body from disk.
+    unlistenTitleChanged = await listen<{ noteId: string; contextId: string | null; title: string }>("waypoint://note-title-changed", ({ payload }) => {
+      const update = (items: typeof $globalNotes) => items.map(note =>
+        note.id === payload.noteId ? { ...note, title: payload.title } : note);
+      if (payload.contextId === null) globalNotes.update(update);
+      else if (payload.contextId === currentContextId) contextNotes.update(update);
     });
 
     // 筆記刪除 -> 從 openIds 移除（避免 collapseAll 把幽靈 id 寫回 session）並重新載入清單
@@ -97,11 +100,6 @@
       }
     );
 
-    // 穿透模式開啟：list 由 Rust 端直接 hide（避免 cmd_hide_window 把 active_mode
-    // 設 false，否則 foreground_watcher 會停 emit context-changed，穿透中切視窗無法
-    // 切 context）。此 listener 仍註冊以利未來擴充，但目前無需動作。
-    unlistenPassthroughOn = await listen("waypoint://passthrough-globally-on", async () => {});
-
     // OS 前景視窗變化 -> 切換 list 顯示的 context（item 8）
     // 不能用 collapseAll：那會把 list 也 hide。
     // 序列化：同時間只跑一個 switching 流程；事件密集時新事件記在 pendingCtx，
@@ -116,20 +114,22 @@
         while (true) {
           await emit("waypoint://flush-and-save-now");
           await new Promise((r) => setTimeout(r, 200));
+          // Rapid A → B → A focus changes need no window teardown.
+          if (await contextApi.getActive() === currentContextId) break;
           await sessionApi.save(currentContextId ?? "_global_only_", {
             openContextNotes: currentContextId ? openContextNoteIds : [],
             openGlobalNotes: openGlobalNoteIds,
           });
-          const notesToClose = [...openContextNoteIds, ...openGlobalNoteIds];
+          const notesToClose = [...openContextNoteIds];
           for (const nId of notesToClose) {
             await windowsApi.closeNote(nId).catch(() => {});
           }
           openContextNoteIds = [];
-          openGlobalNoteIds = [];
-          await loadContextAndSession();
+          // Global editors keep their webview, selection and scroll position.
+          await loadContextAndSession(true);
           diagApi.log("list", `performContextSwitch done currentCtx=${currentContextId} contextNotes=${$contextNotes.length} globalNotes=${$globalNotes.length}`).catch(() => {});
           // 如果途中有新事件進來，再跑一次（最後一個 pending 才反映最新狀態）
-          if (pendingCtx === null) break;
+          if (pendingCtx === null || pendingCtx === currentContextId) break;
           pendingCtx = null;
         }
       } finally {
@@ -143,6 +143,7 @@
         pendingCtx = event.payload;
         return;
       }
+      if (event.payload === currentContextId) return;
       pendingCtx = null;
       await performContextSwitch();
     });
@@ -154,7 +155,6 @@
     unlistenShown?.();
     unlistenTitleChanged?.();
     unlistenDeleted?.();
-    unlistenPassthroughOn?.();
     unlistenContextChanged?.();
   });
 
@@ -179,10 +179,12 @@
   function quitApp() { windowsApi.exitAppWithFlush().catch(() => windowsApi.exitApp().catch(() => {})); }
 
   async function reloadLists() {
+    const requestedContext = currentContextId;
     const [globals, contexts] = await Promise.all([
       notesApi.list(null),
-      currentContextId ? notesApi.list(currentContextId) : Promise.resolve([]),
+      requestedContext ? notesApi.list(requestedContext) : Promise.resolve([]),
     ]);
+    if (requestedContext !== currentContextId) return;
     globalNotes.set(globals);
     contextNotes.set(contexts);
   }

@@ -11,9 +11,21 @@
   import { notes as notesApi, passthrough as passthroughApi, windows as windowsApi, config as configApi } from "../lib/api";
   import type { Note } from "../lib/types";
   import { parseTitleContent, joinTitleContent } from "../lib/noteFormat";
+  import { createContentSaver } from "../lib/contentSaver";
 
   export let noteId: string;
   export let contextId: string | null;
+
+  let saveError = "";
+  const contentSaver = createContentSaver(async content => {
+    try {
+      await notesApi.saveContent(contextId, noteId, content);
+      saveError = "";
+    } catch (error) {
+      saveError = "儲存失敗，請保留視窗並重試。";
+      throw error;
+    }
+  });
 
   let note: Note | null = null;
   let title: string = "";
@@ -58,6 +70,7 @@
       const [label, on] = event.payload;
       if (label === `note-${noteId}`) {
         passthrough = on;
+        if (note) note = { ...note, settings: { ...note.settings, passthrough: on } };
       }
     }).catch(() => null);
     // 列表右鍵改名 -> 更新本視窗 title（不回送 title-changed 避免 echo loop）
@@ -135,6 +148,8 @@
   });
 
   onDestroy(() => {
+    clearTimeout(saveTimeout);
+    document.body.classList.remove('note-view');
     unlistenConfigChanged?.();
     unlistenPassthrough?.();
     unlistenRenamedFromList?.();
@@ -154,14 +169,18 @@
   function scheduleSave() {
     if (!note) return;
     clearTimeout(saveTimeout);
-    saveTimeout = setTimeout(async () => {
-      const merged = joinTitleContent(title, body);
-      await notesApi.saveContent(contextId, noteId, merged);
-      if (title !== lastEmittedTitle) {
-        lastEmittedTitle = title;
-        await emit("waypoint://note-title-changed", { noteId, contextId, title });
-      }
+    saveTimeout = setTimeout(() => {
+      saveContentAndNotify().catch(() => {});
     }, 100);
+  }
+
+  async function saveContentAndNotify() {
+    const savedTitle = title;
+    await contentSaver.save(joinTitleContent(savedTitle, body));
+    if (savedTitle !== lastEmittedTitle) {
+      lastEmittedTitle = savedTitle;
+      await emit("waypoint://note-title-changed", { noteId, contextId, title: savedTitle });
+    }
   }
 
   function handleTitleInput(e: Event) {
@@ -196,6 +215,7 @@
   }
 
   async function flushPendingSave() {
+    if (!note) return;
     clearTimeout(saveTimeout);
     if (editorRef) {
       const ed = editorRef.getEditor();
@@ -204,8 +224,7 @@
       const md = (ed as any)?.getMarkdown?.() ?? null;
       if (md !== null) body = md;
     }
-    const merged = joinTitleContent(title, body);
-    await notesApi.saveContent(contextId, noteId, merged);
+    await saveContentAndNotify();
     // 一併 flush 幾何（debounce 中也立刻寫）
     if (geometrySaveTimer) {
       clearTimeout(geometrySaveTimer);
@@ -276,6 +295,7 @@
         on:input={handleTitleInput}
       />
     </div>
+    {#if saveError}<p role="alert">{saveError}</p>{/if}
 
     <div class="editor-area" on:contextmenu|preventDefault={handleContextMenu}>
       <Editor

@@ -68,13 +68,13 @@ test('note window registers listener for waypoint://note-deleted on mount', asyn
   // Track which events are listened to
   await page.addInitScript(() => {
     (window as any).__listenedEvents__ = [];
-    const origInvoke = (window as any).__TAURI_INTERNALS__?.invoke;
+    let tauriInternals: unknown;
     // We'll patch after TAURI_INTERNALS is set by hooking Object.defineProperty
     const descriptor = {
       configurable: true,
-      get() { return this.__tauriInternalsValue__; },
+      get(): unknown { return tauriInternals; },
       set(val: unknown) {
-        this.__tauriInternalsValue__ = val;
+        tauriInternals = val;
         if (val && typeof (val as any).invoke === 'function') {
           const originalInvoke = (val as any).invoke.bind(val);
           (val as any).invoke = (cmd: string, args: unknown) => {
