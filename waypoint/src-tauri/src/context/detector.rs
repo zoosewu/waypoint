@@ -35,6 +35,7 @@ pub fn get_focused_window() -> Option<FocusedWindowInfo> {
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
     unsafe {
         let hwnd = GetForegroundWindow();
@@ -63,11 +64,13 @@ pub fn get_focused_window() -> Option<FocusedWindowInfo> {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        // RAII closes the process handle on success and on every early return.
+        let process = OwnedHandle::from_raw_handle(handle.0);
 
         let mut name_buf = [0u16; 512];
         let mut size = name_buf.len() as u32;
         windows::Win32::System::Threading::QueryFullProcessImageNameW(
-            handle,
+            windows::Win32::Foundation::HANDLE(process.as_raw_handle()),
             windows::Win32::System::Threading::PROCESS_NAME_WIN32,
             windows::core::PWSTR(name_buf.as_mut_ptr()),
             &mut size,

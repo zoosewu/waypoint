@@ -612,7 +612,7 @@ mod tests {
     /// 編譯成功本身就是主要保證；此測試用源碼指紋雙保險。
     #[test]
     fn note_window_builder_sets_always_on_top() {
-        let src = include_str!("mod.rs");
+        let src = include_str!("mod.rs").replace("\r\n", "\n");
         // 找到 open_note_window 區段，要求 .always_on_top(true)
         let start = src.find("pub fn open_note_window").expect("open_note_window must exist");
         let end = src[start..].find("\n}\n").expect("function must close") + start;
@@ -625,7 +625,7 @@ mod tests {
 
     #[test]
     fn open_note_window_sets_transparent() {
-        let src = include_str!("./mod.rs");
+        let src = include_str!("./mod.rs").replace("\r\n", "\n");
         let start = src.find("pub fn open_note_window").expect("open_note_window must exist");
         let end = src[start..].find("\n}\n").map(|i| start + i).unwrap_or(src.len());
         let body = &src[start..end];

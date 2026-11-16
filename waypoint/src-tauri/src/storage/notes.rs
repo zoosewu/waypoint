@@ -62,7 +62,7 @@ pub fn create_note(context_id: Option<&str>, title: &str) -> Result<Note, Waypoi
         id: id.clone(),
         context_id: context_id.map(|s| s.to_string()),
         title: title.to_string(),
-        content: String::new(),
+        content: if title.trim().is_empty() { String::new() } else { format!("# {}\n", title.trim()) },
         settings: NoteSettings::default(),
     };
     let dir = note_dir(context_id, &id);
@@ -179,8 +179,7 @@ pub fn rename_note(context_id: Option<&str>, note_id: &str, new_title: &str) -> 
     } else {
         format!("# {}\n{}", new_title.trim(), rest)
     };
-    std::fs::write(dir.join("content.md"), merged)?;
-    Ok(())
+    save_content(context_id, note_id, &merged)
 }
 
 /// 複製筆記到指定 context（含 global）。產生新 UUID；content / settings 一起複製。
@@ -274,6 +273,8 @@ mod tests {
         assert_eq!(note.context_id, None);
         let loaded = read_note(None, &note.id).unwrap();
         assert_eq!(loaded.id, note.id);
+        assert_eq!(loaded.title, "Test Note");
+        assert_eq!(loaded.content, "# Test Note\n");
     }
 
     #[test]

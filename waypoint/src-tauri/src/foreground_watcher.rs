@@ -14,7 +14,7 @@
 
 use crate::context::derive_context_id;
 use crate::context::detector::{get_focused_window, FocusedWindowInfo};
-use crate::storage::app_config::{self, AppConfig};
+use crate::storage::app_config::AppConfig;
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -79,6 +79,7 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
     // 即使沒變化也讓使用者能看到 watcher 還活著、它看到什麼。沒這個的話
     // 「context 沒切換」很難分辨是 watcher 死了 / detector 拿到同一個值 / listener 失效。
     const HEARTBEAT_EVERY: u32 = 25;
+    let mut config_cache = crate::storage::config_cache::ConfigCache::default();
     loop {
         thread::sleep(Duration::from_millis(200));
         iter_count = iter_count.saturating_add(1);
@@ -124,8 +125,8 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
             ));
             last_logged_proc = Some(info.process_name.clone());
         }
-        let config = app_config::load().unwrap_or_default();
-        let ctx_id = derive_context_id(&info, &config);
+        let config = config_cache.get(&crate::storage::paths::app_config_path());
+        let ctx_id = derive_context_id(&info, config);
         if ctx_id.is_empty() {
             continue;
         }

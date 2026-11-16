@@ -81,9 +81,7 @@ mod tests {
     /// data_dir 路徑本身可建。用獨佔 lock 避免與其他改 env 的測試打架。
     #[test]
     fn data_dir_is_creatable() {
-        use std::sync::Mutex;
-        static LOCK: Mutex<()> = Mutex::new(());
-        let _g = LOCK.lock().unwrap();
+        let _g = crate::storage::test_utils::HOME_LOCK.lock().unwrap();
         let prev_override = std::env::var_os("WAYPOINT_DATA_DIR");
         let tmp = std::env::temp_dir().join(format!("wp-create-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
@@ -102,9 +100,7 @@ mod tests {
     /// 用獨佔 lock 避免測試平行跑互相干擾 env state。
     #[test]
     fn data_dir_honors_override_env() {
-        use std::sync::Mutex;
-        static LOCK: Mutex<()> = Mutex::new(());
-        let _g = LOCK.lock().unwrap();
+        let _g = crate::storage::test_utils::HOME_LOCK.lock().unwrap();
         let prev_override = std::env::var_os("WAYPOINT_DATA_DIR");
         std::env::set_var("WAYPOINT_DATA_DIR", "/tmp/wp-test");
         assert_eq!(data_dir(), PathBuf::from("/tmp/wp-test"));
