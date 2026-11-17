@@ -1,4 +1,5 @@
 pub mod app_config;
+pub mod atomic_file;
 pub mod config_cache;
 pub mod app_session;
 pub mod autostart;

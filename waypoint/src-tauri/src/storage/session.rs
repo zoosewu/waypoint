@@ -2,22 +2,19 @@ use crate::error::WaypointError;
 use crate::storage::paths::session_path;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     #[serde(default)]
     pub open_context_notes: Vec<String>,
     #[serde(default)]
     pub open_global_notes: Vec<String>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 pub fn load_session(context_id: &str) -> Result<Session, WaypointError> {
-    let path = session_path(context_id);
-    if !path.exists() {
-        return Ok(Session::default());
-    }
-    let content = std::fs::read_to_string(&path)?;
-    let mut sess: Session = serde_json::from_str(&content)?;
+    let mut sess = read_raw(&session_path(context_id))?;
     let raw_ctx_n = sess.open_context_notes.len();
     let raw_global_n = sess.open_global_notes.len();
     // 過濾不存在的 note；log 被砍掉的 id 用來抓 session 資料跟 filesystem 不一致 bug
@@ -52,18 +49,65 @@ pub fn load_session(context_id: &str) -> Result<Session, WaypointError> {
     Ok(sess)
 }
 
-pub fn save_session(context_id: &str, session: &Session) -> Result<(), WaypointError> {
-    let path = session_path(context_id);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+#[cfg(test)]
+fn save_session(context_id: &str, session: &Session) -> Result<(), WaypointError> {
+    update(context_id, Some(session.open_context_notes.clone()), session.open_global_notes.clone())
+}
+
+fn read_raw(path: &std::path::Path) -> Result<Session, WaypointError> {
+    match std::fs::read_to_string(path) {
+        Ok(content) => Ok(serde_json::from_str(&content)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Session::default()),
+        Err(error) => Err(error.into()),
     }
-    let content = serde_json::to_string_pretty(session)?;
-    std::fs::write(&path, content)?;
+}
+
+/// A missing regional snapshot preserves cached/previous context intent.
+pub fn update(context_id: &str, context_notes: Option<Vec<String>>, global_notes: Vec<String>) -> Result<(), WaypointError> {
+    let path = session_path(context_id);
+    let lock = super::atomic_file::lock_for(&path);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+    let mut session = read_raw(&path)?;
+    let previous = session.clone();
+    if let Some(notes) = context_notes { session.open_context_notes = notes; }
+    session.open_global_notes = global_notes;
+    if session != previous {
+        super::atomic_file::write(&path, &serde_json::to_vec_pretty(&session)?)?;
+    }
     Ok(())
+}
+
+/// Permanent closes prune persisted intent even when the list is hidden/absent.
+/// Cache eviction must not call this function.
+pub fn forget_note(context_id: Option<&str>, note_id: &str) -> Result<(), WaypointError> {
+    let paths = if let Some(context) = context_id { vec![session_path(context)] } else {
+        let root = crate::storage::paths::data_dir().join("contexts");
+        if !root.exists() { return Ok(()); }
+        std::fs::read_dir(root)?.map(|entry| entry.map(|entry| entry.path().join("session.json")))
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    let mut failure = None;
+    for path in paths {
+        let result = (|| -> Result<(), WaypointError> {
+            let lock = super::atomic_file::lock_for(&path);
+            let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+            if !path.exists() { return Ok(()); }
+            let mut session = read_raw(&path)?;
+            let ids = if context_id.is_some() { &mut session.open_context_notes } else { &mut session.open_global_notes };
+            let before = ids.len();
+            ids.retain(|id| id != note_id);
+            if before != ids.len() { super::atomic_file::write(&path, &serde_json::to_vec_pretty(&session)?)?; }
+            Ok(())
+        })();
+        if let Err(error) = result { failure.get_or_insert(error); }
+    }
+    failure.map_or(Ok(()), Err)
 }
 
 pub fn clear_session(context_id: &str) -> Result<(), WaypointError> {
     let path = session_path(context_id);
+    let lock = super::atomic_file::lock_for(&path);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     if path.exists() {
         std::fs::remove_file(path)?;
     }
@@ -101,6 +145,7 @@ mod tests {
         let session = Session {
             open_context_notes: vec![n1.id.clone(), n2.id.clone()],
             open_global_notes: vec![g1.id.clone()],
+            ..Default::default()
         };
         save_session("steam", &session).unwrap();
         let loaded = load_session("steam").unwrap();
@@ -117,6 +162,7 @@ mod tests {
         let s = Session {
             open_context_notes: vec![alive_id.clone(), "ghost".into()],
             open_global_notes: vec!["ghost-global".into()],
+            ..Default::default()
         };
         save_session("ctx", &s).unwrap();
 
@@ -131,10 +177,47 @@ mod tests {
         let session = Session {
             open_context_notes: vec!["note-1".to_string()],
             open_global_notes: vec![],
+            ..Default::default()
         };
         save_session("steam", &session).unwrap();
         clear_session("steam").unwrap();
         let loaded = load_session("steam").unwrap();
         assert!(loaded.open_context_notes.is_empty());
+    }
+
+    #[test]
+    fn updating_globals_preserves_cached_context_and_unknown_fields() {
+        let (_dir, _guard) = setup();
+        let path = session_path("editor");
+        super::super::atomic_file::write(&path, br#"{"openContextNotes":["cached"],"openGlobalNotes":["old"],"future":true}"#).unwrap();
+        update("editor", None, vec!["new".into()]).unwrap();
+        let session = read_raw(&path).unwrap();
+        assert_eq!(session.open_context_notes, vec!["cached"]);
+        assert_eq!(session.open_global_notes, vec!["new"]);
+        assert_eq!(session.extra["future"], true);
+    }
+
+    #[test]
+    fn permanent_close_removes_global_intent_in_every_context_but_keeps_other_notes() {
+        let (_dir, _guard) = setup();
+        for context in ["editor", "browser", "_global_only_"] {
+            update(context, Some(vec!["local".into()]), vec!["closed".into(), "keep".into()]).unwrap();
+        }
+        forget_note(None, "closed").unwrap();
+        forget_note(Some("editor"), "local").unwrap();
+        for context in ["editor", "browser", "_global_only_"] {
+            let session = read_raw(&session_path(context)).unwrap();
+            assert_eq!(session.open_global_notes, vec!["keep"]);
+            assert_eq!(session.open_context_notes.is_empty(), context == "editor");
+        }
+    }
+
+    #[test]
+    fn malformed_session_is_never_replaced_by_a_default_snapshot() {
+        let (_dir, _guard) = setup();
+        let path = session_path("editor");
+        super::super::atomic_file::write(&path, b"{invalid").unwrap();
+        assert!(update("editor", Some(vec![]), vec![]).is_err());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "{invalid");
     }
 }

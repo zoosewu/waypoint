@@ -47,7 +47,7 @@ mod tests {
     #[test]
     fn uses_window_title_when_configured() {
         let mut config = AppConfig::default();
-        config.contexts.insert("steam".to_string(), ContextConfig { match_by: MatchBy::Title });
+        config.contexts.insert("steam".to_string(), ContextConfig { match_by: MatchBy::Title, extra: Default::default() });
         let info = make_info("steam", "Counter-Strike 2");
         assert_eq!(derive_context_id(&info, &config), "counter-strike 2");
     }

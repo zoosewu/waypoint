@@ -1,7 +1,5 @@
-use crate::context::derive_context_id;
 use crate::context::detector::get_focused_window;
 use crate::state::AppState;
-use crate::storage::app_config;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -138,53 +136,15 @@ fn run_hotkey_cycle(app: &AppHandle) {
             }
             HotkeyAction::CollapseAll => {
                 // 收起前先存 session，再 hide 所有視窗。同樣 Rust sync，不依賴 frontend。
-                save_current_session(app);
+                if let Err(error) = crate::session_capture::save_visible(app, None) {
+                    crate::write_log_line(&format!("collapse cancelled: {error}"));
+                    let _ = app.emit("waypoint://session-save-failed", error.to_string());
+                    return;
+                }
                 collapse_all_waypoint_windows(app);
                 // active_mode 由 collapse_all_waypoint_windows 內設 false
-                // 通知 frontend 也跟著存（如有額外狀態）並更新 UI
-                let _ = app.emit("waypoint://collapse-all-requested", ());
             }
         }
-}
-
-/// 收起 + 存 session：用 Rust state.open_notes_context 跟視窗 is_visible() 算出當下開著
-/// 的 note，寫進 current context 的 session.json。避免 frontend 同樣邏輯的 async race。
-fn save_current_session(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    let active_ctx = state.active_context_id.lock().unwrap().clone();
-    let session_key = active_ctx.clone().unwrap_or_else(|| "_global_only_".to_string());
-
-    let mut open_context_notes = Vec::new();
-    let mut open_global_notes = Vec::new();
-    if let Ok(map) = state.open_notes_context.lock() {
-        for (note_id, ctx) in map.iter() {
-            let label = format!("note-{}", note_id);
-            let visible = app
-                .get_webview_window(&label)
-                .and_then(|w| w.is_visible().ok())
-                .unwrap_or(false);
-            if !visible {
-                continue;
-            }
-            match ctx {
-                None => open_global_notes.push(note_id.clone()),
-                Some(c) => {
-                    if active_ctx.as_deref() == Some(c.as_str()) {
-                        open_context_notes.push(note_id.clone());
-                    }
-                }
-            }
-        }
-    }
-    let sess = crate::storage::session::Session {
-        open_context_notes,
-        open_global_notes,
-    };
-    let _ = crate::storage::session::save_session(&session_key, &sess);
-    crate::write_log_line(&format!(
-        "save_current_session: key={} ctx_n={} global_n={}",
-        session_key, sess.open_context_notes.len(), sess.open_global_notes.len()
-    ));
 }
 
 /// 還原上次 session：讀 current context 的 session.json，open_note_window 每個 saved note。
@@ -221,8 +181,10 @@ pub fn register_passthrough_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), 
 }
 
 pub fn reregister_passthrough_hotkey(app: &AppHandle, old_hotkey: &str, new_hotkey: &str) -> Result<(), Box<dyn std::error::Error>> {
+    if old_hotkey == new_hotkey { return Ok(()); }
+    register_passthrough_hotkey(app, new_hotkey)?;
     let _ = app.global_shortcut().unregister(old_hotkey);
-    register_passthrough_hotkey(app, new_hotkey)
+    Ok(())
 }
 
 /// 強制 raise 視窗到最上層 + 拿到焦點。
@@ -398,8 +360,10 @@ pub async fn cmd_restore_note_window(app: AppHandle, note_id: String, context_id
 }
 
 #[tauri::command]
-pub fn cmd_collapse_all(app: AppHandle) {
+pub fn cmd_collapse_all(app: AppHandle) -> Result<(), String> {
+    crate::session_capture::save_visible(&app, None).map_err(|error| error.to_string())?;
     collapse_all_waypoint_windows(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -558,6 +522,7 @@ pub fn cmd_exit_app(app: AppHandle) {
 #[tauri::command]
 pub async fn cmd_exit_app_with_flush(app: AppHandle) -> Result<(), String> {
     crate::commands::flush::flush_notes(&app).await?;
+    crate::session_capture::save_visible(&app, None).map_err(|error| error.to_string())?;
     app.exit(0);
     Ok(())
 }
@@ -607,6 +572,7 @@ pub fn snapshot_open_windows(app: &AppHandle) -> crate::storage::app_session::Ap
 #[tauri::command]
 pub async fn cmd_restart_app(app: AppHandle) -> Result<(), String> {
     crate::commands::flush::flush_notes(&app).await?;
+    crate::session_capture::save_visible(&app, None).map_err(|error| error.to_string())?;
     let snapshot = snapshot_open_windows(&app);
     crate::storage::app_session::save(&snapshot).map_err(|e| e.to_string())?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;

@@ -290,8 +290,10 @@
   }
 
   async function handleCollapseAll() {
-    await flushPendingSave();
-    await emit("waypoint://collapse-all-requested");
+    try {
+      await flushPendingSave();
+      await windowsApi.collapseAll();
+    } catch (error) { saveError = `無法收起：${errorMessage(error)}`; }
   }
 
 </script>

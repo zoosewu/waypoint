@@ -10,17 +10,17 @@ pub fn get_active_context(state: State<AppState>) -> Option<String> {
 
 #[tauri::command]
 pub fn set_context_match_by(context_id: String, match_by: String) -> Result<(), WaypointError> {
-    let mut config = app_config::load()?;
     let mb = if match_by == "title" { MatchBy::Title } else { MatchBy::Process };
-    config.contexts.insert(context_id, ContextConfig { match_by: mb });
-    app_config::save(&config)
+    app_config::update(|config| {
+        config.contexts.entry(context_id).and_modify(|value| value.match_by = mb.clone())
+            .or_insert(ContextConfig { match_by: mb, extra: Default::default() });
+        Ok(())
+    })
 }
 
 #[tauri::command]
 pub fn set_context_alias(from_context: String, to_context: String) -> Result<(), WaypointError> {
-    let mut config = app_config::load()?;
-    config.context_aliases.insert(from_context, to_context);
-    app_config::save(&config)
+    app_config::update(|config| { config.context_aliases.insert(from_context, to_context); Ok(()) })
 }
 
 #[tauri::command]

@@ -263,9 +263,7 @@ pub fn duplicate_note(src_context_id: Option<&str>, src_note_id: &str, dst_conte
     settings.hotkey = None;
     std::fs::write(dst_dir.join("settings.json"), serde_json::to_string_pretty(&settings)?)?;
     // 附加到目標 order 尾端
-    let mut order = crate::storage::note_order::load(dst_context_id);
-    order.push(new_id.clone());
-    let _ = crate::storage::note_order::save(dst_context_id, &order);
+    let _ = crate::storage::note_order::append(dst_context_id, &new_id);
     read_note(dst_context_id, &new_id)
 }
 
@@ -288,14 +286,8 @@ pub fn move_note(src_context_id: Option<&str>, note_id: &str, dst_context_id: Op
         std::fs::remove_dir_all(&src_dir)?;
     }
     // 更新 order
-    let mut src_order = crate::storage::note_order::load(src_context_id);
-    src_order.retain(|id| id != note_id);
-    let _ = crate::storage::note_order::save(src_context_id, &src_order);
-    let mut dst_order = crate::storage::note_order::load(dst_context_id);
-    if !dst_order.contains(&note_id.to_string()) {
-        dst_order.push(note_id.to_string());
-    }
-    let _ = crate::storage::note_order::save(dst_context_id, &dst_order);
+    let _ = crate::storage::note_order::remove(src_context_id, note_id);
+    let _ = crate::storage::note_order::append(dst_context_id, note_id);
     Ok(())
 }
 

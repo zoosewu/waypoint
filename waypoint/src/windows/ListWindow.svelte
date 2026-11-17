@@ -1,21 +1,22 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
-  import { listen, emit } from "@tauri-apps/api/event";
+  import { listen } from "@tauri-apps/api/event";
   import GlobalSection from "./list/GlobalSection.svelte";
   import ContextSection from "./list/ContextSection.svelte";
   import DraggableTitlebar from "./DraggableTitlebar.svelte";
   import { notes as notesApi, context as contextApi, session as sessionApi, windows as windowsApi, diag as diagApi } from "../lib/api";
   import { globalNotes, contextNotes, activeContextId } from "../lib/stores";
+  import { errorMessage } from "../lib/errors";
 
   let currentContextId: string | null = null;
   let openGlobalNoteIds: string[] = [];
   let openContextNoteIds: string[] = [];
   let unlisten: (() => void) | null = null;
-  let unlistenCollapse: (() => void) | null = null;
   let unlistenShown: (() => void) | null = null;
   let unlistenTitleChanged: (() => void) | null = null;
   let unlistenDeleted: (() => void) | null = null;
   let unlistenContextChanged: (() => void) | null = null;
+  let unlistenSessionError: (() => void) | null = null;
   let actionError = "";
   let retryAction: () => Promise<void> = async () => {};
 
@@ -72,8 +73,9 @@
       handleNoteClosed(event.payload.noteId, event.payload.isGlobal);
     });
 
-    unlistenCollapse = await listen("waypoint://collapse-all-requested", async () => {
-      await handleCollapseAll();
+    unlistenSessionError = await listen<string>("waypoint://session-save-failed", ({ payload }) => {
+      actionError = `無法收起：${payload}`;
+      retryAction = handleCollapseAll;
     });
 
     // 當 list 再次被叫出（Rust 端重用既存視窗），重新依當前前景 app 載入 context / session
@@ -131,7 +133,7 @@
         }
         actionError = "";
       } catch (error) {
-        actionError = `切換失敗：${String(error)}`;
+        actionError = `切換失敗：${errorMessage(error)}`;
         retryAction = performContextSwitch;
       } finally {
         switching = false;
@@ -152,19 +154,16 @@
 
   onDestroy(() => {
     unlisten?.();
-    unlistenCollapse?.();
     unlistenShown?.();
     unlistenTitleChanged?.();
     unlistenDeleted?.();
     unlistenContextChanged?.();
+    unlistenSessionError?.();
   });
 
   async function handleCollapseAll() {
-    await sessionApi.save(currentContextId ?? "_global_only_", {
-      openContextNotes: currentContextId ? openContextNoteIds : [],
-      openGlobalNotes: openGlobalNoteIds,
-    });
-    await windowsApi.collapseAll();
+    try { await windowsApi.collapseAll(); actionError = ""; }
+    catch (error) { actionError = `無法收起：${errorMessage(error)}`; retryAction = handleCollapseAll; }
   }
 
   async function openHelp() {

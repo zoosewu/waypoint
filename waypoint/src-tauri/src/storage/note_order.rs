@@ -28,11 +28,33 @@ pub fn load(context_id: Option<&str>) -> Vec<String> {
 
 pub fn save(context_id: Option<&str>, order: &[String]) -> Result<(), WaypointError> {
     let p = order_path(context_id);
-    if let Some(parent) = p.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&p, serde_json::to_string(order)?)?;
+    let lock = super::atomic_file::lock_for(&p);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+    super::atomic_file::write(&p, &serde_json::to_vec(order)?)?;
     Ok(())
+}
+
+fn update(context_id: Option<&str>, change: impl FnOnce(&mut Vec<String>)) -> Result<(), WaypointError> {
+    let path = order_path(context_id);
+    let lock = super::atomic_file::lock_for(&path);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+    let mut order: Vec<String> = match std::fs::read_to_string(&path) {
+        Ok(content) => serde_json::from_str(&content)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let previous = order.clone();
+    change(&mut order);
+    if order != previous { super::atomic_file::write(&path, &serde_json::to_vec(&order)?)?; }
+    Ok(())
+}
+
+pub fn append(context_id: Option<&str>, id: &str) -> Result<(), WaypointError> {
+    update(context_id, |order| { if !order.iter().any(|entry| entry == id) { order.push(id.to_string()); } })
+}
+
+pub fn remove(context_id: Option<&str>, id: &str) -> Result<(), WaypointError> {
+    update(context_id, |order| order.retain(|entry| entry != id))
 }
 
 /// 將 order 應用到 note 列表：依 order 排序；order 外的 note 附加在尾端（穩定）。
@@ -96,5 +118,22 @@ mod tests {
         let notes = vec!["a", "b"];
         let out = apply_order(&["x".into(), "a".into(), "y".into()], notes, |s| s);
         assert_eq!(out, vec!["a", "b"]);
+    }
+
+    #[test]
+    fn concurrent_appends_do_not_lose_ids_and_remove_preserves_other_entries() {
+        let (_dir, _guard) = setup();
+        std::thread::scope(|scope| {
+            for writer in 0..3 {
+                scope.spawn(move || {
+                    for i in 0..10 { append(None, &format!("{writer}-{i}")).unwrap(); }
+                });
+            }
+        });
+        assert_eq!(load(None).len(), 30);
+        append(None, "0-0").unwrap();
+        assert_eq!(load(None).len(), 30);
+        remove(None, "0-0").unwrap();
+        assert_eq!(load(None).len(), 29);
     }
 }

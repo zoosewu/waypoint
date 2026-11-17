@@ -4,6 +4,7 @@ use crate::storage::autostart;
 use serde::Serialize;
 use std::collections::HashMap;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,9 +39,7 @@ pub fn get_app_config(app: AppHandle) -> Result<AppConfigDto, WaypointError> {
 
 #[tauri::command]
 pub fn set_hotkey(hotkey: String) -> Result<(), WaypointError> {
-    let mut config = app_config::load()?;
-    config.hotkey = hotkey;
-    app_config::save(&config)
+    app_config::update(|config| { config.hotkey = hotkey; Ok(()) })
 }
 
 #[tauri::command]
@@ -60,9 +59,7 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
 
 #[tauri::command]
 pub fn cmd_set_show_in_taskbar(show: bool) -> Result<(), String> {
-    let mut config = app_config::load().map_err(|e| e.to_string())?;
-    config.show_in_taskbar = show;
-    app_config::save(&config).map_err(|e| e.to_string())
+    app_config::update(|config| { config.show_in_taskbar = show; Ok(()) }).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -73,17 +70,23 @@ pub fn get_transparent_includes_text() -> Result<bool, String> {
 
 #[tauri::command]
 pub fn set_transparent_includes_text(value: bool) -> Result<(), String> {
-    let mut cfg = crate::storage::app_config::load().map_err(|e| e.to_string())?;
-    cfg.transparent_includes_text = value;
-    crate::storage::app_config::save(&cfg).map_err(|e| e.to_string())
+    app_config::update(|config| { config.transparent_includes_text = value; Ok(()) }).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn cmd_set_passthrough_hotkey(app: AppHandle, hotkey: String) -> Result<(), String> {
-    let mut config = app_config::load().map_err(|e| e.to_string())?;
-    let old_hotkey = config.passthrough_hotkey.clone();
-    config.passthrough_hotkey = hotkey.clone();
-    app_config::save(&config).map_err(|e| e.to_string())?;
-    crate::hotkey::reregister_passthrough_hotkey(&app, &old_hotkey, &hotkey)
-        .map_err(|e| e.to_string())
+    app_config::update_with_rollback(|config| {
+        let old = config.passthrough_hotkey.clone();
+        if old != hotkey {
+            crate::hotkey::reregister_passthrough_hotkey(&app, &old, &hotkey)
+                .map_err(|error| WaypointError::InvalidSettings(error.to_string()))?;
+        }
+        config.passthrough_hotkey = hotkey.clone();
+        Ok(((), move || {
+            if let Err(error) = crate::hotkey::reregister_passthrough_hotkey(&app, &hotkey, &old) {
+                let _ = app.global_shortcut().unregister(hotkey.as_str());
+                crate::write_log_line(&format!("shortcut rollback failed: {error}"));
+            }
+        }))
+    }).map_err(|error| error.to_string())
 }

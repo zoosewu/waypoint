@@ -9,6 +9,7 @@ pub mod taskbar;
 mod tray;
 mod window_cache;
 mod note_close;
+mod session_capture;
 
 use state::AppState;
 use tauri::Listener;
@@ -142,12 +143,16 @@ pub fn run() {
                     state.passthrough_state.lock().unwrap().remove(&label);
                     let context_id = {
                         let state = app.state::<crate::state::AppState>();
-                        state
-                            .open_notes_context
-                            .lock()
-                            .ok()
-                            .and_then(|mut m| m.remove(note_id))
-                            .flatten()
+                        let mut notes = state.open_notes_context.lock().unwrap();
+                        let reference = notes.remove(note_id);
+                        if !eviction {
+                            if let Some(context) = &reference {
+                                if let Err(error) = storage::session::forget_note(context.as_deref(), note_id) {
+                                    write_log_line(&format!("close session cleanup: {error}"));
+                                }
+                            }
+                        }
+                        reference.flatten()
                     };
                     let is_global = context_id.is_none();
                     if eviction { return; }

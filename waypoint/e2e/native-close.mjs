@@ -2,7 +2,7 @@
 import { chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, writeFile, readFile, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, rmdir, chmod } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,7 @@ async function freePort() {
 }
 
 async function runCase(mode) {
-  const failFirst = mode !== 'success';
+  const failFirst = mode === 'content-retry' || mode === 'settings-retry';
   const settingsFailure = mode === 'settings-retry';
   const data = path.join(artifacts, mode);
   const id = 'native-close-note';
@@ -35,6 +35,15 @@ async function runCase(mode) {
     fontSize: 19, opacity: 0.8, passthrough: false, hotkey: 'LegacyKey', future: { keep: true },
   }));
   await writeFile(path.join(data, 'app_session.json'), JSON.stringify({ openNotes: [{ noteId: id, contextId: null }], listOpen: false }));
+  const appConfigPath = path.join(data, 'app.json');
+  await writeFile(appConfigPath, JSON.stringify({
+    hotkey: 'Ctrl+Shift+Space', passthroughHotkey: 'Ctrl+Shift+Q', futureApp: true,
+    contexts: { 'native-unused': { matchBy: 'process', futureContext: 42 } },
+  }));
+  const sessionDir = path.join(data, 'contexts', 'native-session');
+  const sessionPath = path.join(sessionDir, 'session.json');
+  await mkdir(sessionDir, { recursive: true });
+  await writeFile(sessionPath, JSON.stringify({ openContextNotes: ['cached-intent'], openGlobalNotes: [id], futureSession: true }));
   const port = await freePort();
   const app = spawn(binary, [], {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -63,6 +72,44 @@ async function runCase(mode) {
     await expect(page.locator('.tiptap-editor')).toBeVisible();
     await page.waitForTimeout(500);
 
+    let controller;
+    if (mode === 'success') {
+      await page.evaluate(async () => {
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        await Promise.all([
+          invoke('set_hotkey', { hotkey: 'Ctrl+Alt+N' }),
+          invoke('cmd_set_show_in_taskbar', { show: false }),
+          invoke('set_transparent_includes_text', { value: false }),
+          invoke('set_context_alias', { fromContext: 'native-unused', toContext: 'native-other' }),
+          invoke('set_context_match_by', { contextId: 'native-unused', matchBy: 'title' }),
+        ]);
+      });
+      expect(JSON.parse(await readFile(appConfigPath, 'utf8'))).toMatchObject({
+        hotkey: 'Ctrl+Alt+N', showInTaskbar: false, transparentIncludesText: false, futureApp: true,
+        contextAliases: { 'native-unused': 'native-other' },
+        contexts: { 'native-unused': { matchBy: 'title', futureContext: 42 } },
+      });
+      const before = await readFile(appConfigPath, 'utf8');
+      const oldRegistered = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:global-shortcut|is_registered', { shortcut: 'Ctrl+Shift+Q' }));
+      await chmod(appConfigPath, 0o444);
+      const rejected = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_set_passthrough_hotkey', { hotkey: 'Ctrl+Alt+Shift+F23' }).then(() => false, () => true));
+      await chmod(appConfigPath, 0o666);
+      expect(rejected).toBe(true);
+      expect(await readFile(appConfigPath, 'utf8')).toBe(before);
+      expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:global-shortcut|is_registered', { shortcut: 'Ctrl+Alt+Shift+F23' }))).toBe(false);
+      expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:global-shortcut|is_registered', { shortcut: 'Ctrl+Shift+Q' }))).toBe(oldRegistered);
+
+      await page.evaluate(async () => {
+        await window.__TAURI_INTERNALS__.invoke('save_session', { contextId: 'native-session', sess: { openContextNotes: [], openGlobalNotes: ['stale-frontend-id'] } });
+        await window.__TAURI_INTERNALS__.invoke('cmd_open_help');
+      });
+      expect(JSON.parse(await readFile(sessionPath, 'utf8'))).toMatchObject({ openContextNotes: ['cached-intent'], openGlobalNotes: [id], futureSession: true });
+      await expect.poll(() => context.pages().some(page => page.url().includes('view=help'))).toBe(true);
+      controller = context.pages().find(page => page.url().includes('view=help'));
+      await expect(controller.getByText('Waypoint — 使用說明')).toBeVisible();
+      console.log('PASS: native config transactions, shortcut rollback, and authoritative session capture');
+    }
+
     helper = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
       path.join(root, 'e2e/native-close-window.ps1'), '-TargetProcessId', String(app.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const lines = readline.createInterface({ input: helper.stdout });
@@ -78,6 +125,19 @@ async function runCase(mode) {
       } finally { clearTimeout(timer); }
     }
     expect(await line()).toBe('READY');
+    // Finish startup transactions before occupying an atomic-write temp path.
+    // The edits under test are made only after this handshake, not before it.
+    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_suspend_note_windows', { noteIds: [] }));
+    if (mode === 'session') {
+      await page.getByTitle('收起全部並儲存', { exact: true }).click();
+      await expect.poll(() => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: 'note-native-close-note' }))).toBe(false);
+      const before = await readFile(sessionPath, 'utf8');
+      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('save_session', { contextId: 'native-session', sess: { openContextNotes: [], openGlobalNotes: [] } }));
+      expect(await readFile(sessionPath, 'utf8')).toBe(before);
+      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: 'native-close-note', contextId: null }));
+      await expect(page.locator('.title-input')).toBeVisible();
+      console.log('PASS: collapse works without a list, and stale hidden-session save is ignored');
+    }
     const blockedPath = path.join(noteDir, settingsFailure ? 'settings.json.tmp' : 'content.md.tmp');
     if (failFirst) await mkdir(blockedPath);
     if (settingsFailure) {
@@ -108,6 +168,15 @@ async function runCase(mode) {
     expect(settings.opacity).toBe(settingsFailure ? 0.6 : 0.8);
     expect(settings.hotkey).toBe('LegacyKey');
     expect(settings.future).toEqual({ keep: true });
+    // Destruction must prune persisted global intent, even without a list window.
+    await expect(async () => {
+      expect(JSON.parse(await readFile(sessionPath, 'utf8')).openGlobalNotes).toEqual([]);
+    }).toPass({ timeout: 5000 });
+    if (controller) {
+      await controller.evaluate(() => window.__TAURI_INTERNALS__.invoke('save_session', { contextId: 'native-session', sess: { openContextNotes: [], openGlobalNotes: ['native-close-note'] } }));
+      expect(JSON.parse(await readFile(sessionPath, 'utf8'))).toMatchObject({ openContextNotes: ['cached-intent'], openGlobalNotes: [], futureSession: true });
+      console.log('PASS: stale session request cannot resurrect a permanently closed note');
+    }
     console.log(`PASS: WM_CLOSE ${mode}; final input and unrelated settings preserved`);
   } catch (error) {
     console.error(logs.slice(-6000));
@@ -127,3 +196,4 @@ console.log(`Isolated test artifacts: ${artifacts}`);
 await runCase('success');
 await runCase('content-retry');
 await runCase('settings-retry');
+await runCase('session');

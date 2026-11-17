@@ -4,7 +4,7 @@ test("context switches preserve global windows and ignore duplicate events", asy
   await page.addInitScript(() => {
     const state = (window as any).__switchTest = {
       active: "a", calls: [] as { cmd: string; args: any }[],
-      failSuspend: false, failExit: false,
+      failSuspend: false, failExit: false, failCollapse: false,
       callbacks: {} as Record<number, (event: any) => unknown>, listeners: {} as Record<string, number>, nextId: 0,
     };
     (window as any).__TAURI_INTERNALS__ = {
@@ -14,6 +14,7 @@ test("context switches preserve global windows and ignore duplicate events", asy
         if (cmd === "get_active_context") return state.active;
         if (cmd === "cmd_suspend_note_windows" && state.failSuspend) throw new Error("disk full");
         if (cmd === "cmd_exit_app_with_flush" && state.failExit) throw new Error("save timed out");
+        if (cmd === "cmd_collapse_all" && state.failCollapse) throw new Error("session read-only");
         if (cmd === "list_notes") return [];
         if (cmd === "load_session") return { openContextNotes: [`local-${args.contextId}`], openGlobalNotes: ["global"] };
         if (cmd === "plugin:event|listen") { state.listeners[args.event] = args.handler; return 0; }
@@ -71,4 +72,12 @@ test("context switches preserve global windows and ignore duplicate events", asy
   await page.getByTitle("結束 Waypoint", { exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("save timed out");
   expect(await page.evaluate(() => (window as any).__switchTest.calls.some((call: any) => call.cmd === "cmd_exit_app"))).toBe(false);
+
+  await page.evaluate(() => { (window as any).__switchTest.calls = []; (window as any).__switchTest.failCollapse = true; });
+  await page.getByTitle("收起全部", { exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("session read-only");
+  expect(await page.evaluate(() => (window as any).__switchTest.calls.some((call: any) => call.cmd === "save_session"))).toBe(false);
+  await page.evaluate(() => { (window as any).__switchTest.failCollapse = false; });
+  await page.getByRole("button", { name: "重試", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });

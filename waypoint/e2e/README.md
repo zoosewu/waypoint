@@ -30,6 +30,8 @@ WebView2 導頁失敗。tauri-driver 走 WebDriver 協議，無此問題。
 
 `npm run test:native-close` 使用真正的 WebView2 與 Windows `WM_CLOSE`，檢查最後輸入的儲存、正文／設定寫入失敗後保留視窗並重試，以及其他設定、舊欄位和未知欄位仍被保留。不需要 tauri-driver/msedgedriver。請先關閉其他 Waypoint 實例，避免 single-instance 插件把測試交給既有程式。
 
+此測試也檢查全域設定並行更新、唯讀設定檔的快捷鍵回復、舊 session 請求不能重新加入已關閉筆記，以及列表不存在時仍能直接收起所有筆記。故障注入前會先等待啟動時的儲存回報，避免測試準備與自動儲存互撞。
+
 ```powershell
 # 在 waypoint 目錄，先建置正式前端與使用內嵌資源的 debug binary
 npm run build
