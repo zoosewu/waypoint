@@ -68,12 +68,12 @@ export const windows = {
   openNote: (noteId: string, contextId: string | null) =>
     invoke<void>("cmd_open_note_window", { noteId, contextId }),
   restoreNote: (noteId: string, contextId: string | null) =>
-    invoke<void>("cmd_restore_note_window", { noteId, contextId }),
+    invoke<boolean>("cmd_restore_note_window", { noteId, contextId }),
   collapseAll: () => invoke<void>("cmd_collapse_all"),
   closeNote: (noteId: string) =>
     invoke<void>("cmd_close_note_window", { noteId }),
-  suspendNotes: (noteIds: string[]) =>
-    invoke<void>("cmd_suspend_note_windows", { noteIds }),
+  suspendNotes: (noteIds: string[], sourceContext?: string | null, preserveSession = false) =>
+    invoke<void>("cmd_suspend_note_windows", { noteIds, sourceContext, preserveSession }),
   acknowledgeFlush: (requestId: string, error: string | null) =>
     invoke<void>("cmd_ack_note_flush", { requestId, error }),
   openSettings: () => invoke<void>("cmd_open_settings"),

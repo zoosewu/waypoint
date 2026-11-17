@@ -87,6 +87,11 @@ async function runCase(mode) {
       const summaries = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_note_summaries', { contextId: null }));
       expect(summaries).toEqual([{ id, contextId: null, title: 'Original' }]);
       console.log('PASS: native list summary contains only identity, context, and title');
+      const wrongContext = `native-stale-${Date.now()}`;
+      const regional = await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('create_note', { contextId, title: 'Must stay closed' }), wrongContext);
+      expect(await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_restore_note_window', { noteId: note.id, contextId: note.contextId }), regional)).toBe(false);
+      expect(context.pages().some(candidate => candidate.url().includes(regional.id))).toBe(false);
+      console.log('PASS: stale regional restore is rejected before creating a WebView');
       await page.evaluate(async () => {
         const invoke = window.__TAURI_INTERNALS__.invoke;
         await Promise.all([
@@ -147,9 +152,48 @@ async function runCase(mode) {
       const before = await readFile(sessionPath, 'utf8');
       await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('save_session', { contextId: 'native-session', sess: { openContextNotes: [], openGlobalNotes: [] } }));
       expect(await readFile(sessionPath, 'utf8')).toBe(before);
+      expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_restore_note_window', { noteId: 'native-close-note', contextId: null }))).toBe(false);
+      expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: 'note-native-close-note' }))).toBe(false);
       await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: 'native-close-note', contextId: null }));
       await expect(page.locator('.title-input')).toBeVisible();
       console.log('PASS: collapse works without a list, and stale hidden-session save is ignored');
+    }
+    if (mode === 'suspend-source') {
+      const regional = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'native-source', title: 'Regional input' }));
+      await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), regional);
+      await expect.poll(() => context.pages().some(candidate => candidate.url().includes(regional.id))).toBe(true);
+      const regionalPage = context.pages().find(candidate => candidate.url().includes(regional.id));
+      await expect(regionalPage.locator('.tiptap-editor')).toBeVisible();
+      await regionalPage.waitForTimeout(500);
+      await regionalPage.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' pending regional input'));
+      await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('rename_note', { contextId: note.contextId, noteId: note.id, newTitle: 'Renamed regional only' }), regional);
+      await expect(regionalPage.locator('.title-input')).toHaveValue('Renamed regional only');
+      await expect(page.locator('.title-input')).toHaveValue('Original');
+      await expect(page.locator('.title-input')).toBeEnabled();
+      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_suspend_note_windows', { noteIds: [], sourceContext: 'native-source' }));
+      expect(await regionalPage.evaluate(label => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label }), `note-${regional.id}`)).toBe(false);
+      expect(await readFile(path.join(data, 'contexts', 'native-source', regional.id, 'content.md'), 'utf8')).toContain('pending regional input');
+      const regionalSessionPath = path.join(data, 'contexts', 'native-source', 'session.json');
+      expect(JSON.parse(await readFile(regionalSessionPath, 'utf8')).openContextNotes).toEqual([regional.id]);
+      const unopened = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'native-source', title: 'Still to restore' }));
+      const intent = JSON.stringify({ openContextNotes: [regional.id, unopened.id], openGlobalNotes: [id], future: true });
+      await writeFile(regionalSessionPath, intent);
+      await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), regional);
+      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_suspend_note_windows', { noteIds: [], sourceContext: 'native-source', preserveSession: true }));
+      expect(await readFile(regionalSessionPath, 'utf8')).toBe(intent);
+      const regionalContentPath = path.join(data, 'contexts', 'native-source', regional.id, 'content.md');
+      await chmod(regionalContentPath, 0o444);
+      await regionalPage.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' retry regional close'));
+      const failedClose = await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_close_note_window', { noteId }).then(() => false, () => true), regional.id);
+      expect(failedClose).toBe(true);
+      await expect(regionalPage.getByRole('alert')).toContainText(/關閉|儲存失敗/);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await expect(page.locator('.title-input')).toBeEnabled();
+      await chmod(regionalContentPath, 0o666);
+      await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_close_note_window', { noteId }), regional.id);
+      await expect.poll(() => regionalPage.isClosed()).toBe(true);
+      await expect(page.locator('.title-input')).toBeEnabled();
+      console.log('PASS: suspension discovers native regional windows, flushes pending edits, and preserves incomplete restore intent');
     }
     const blockedPath = path.join(noteDir, settingsFailure ? 'settings.json.tmp' : 'content.md');
     if (failFirst) {
@@ -237,3 +281,4 @@ await runCase('settings-retry');
 await runCase('session');
 await runCase('rename-copy');
 await runCase('load-retry');
+await runCase('suspend-source');

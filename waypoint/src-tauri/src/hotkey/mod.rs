@@ -253,6 +253,9 @@ pub fn open_list_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn collapse_all_waypoint_windows(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    // Invalidate passive restores before collecting/hiding windows.
+    state.active_mode.store(false, Ordering::SeqCst);
     let windows = app.webview_windows();
     // hide 前先把 note 視窗目前的位置/尺寸寫進 settings.json。
     // 舊行為：CollapseAll 只 hide，不存 geometry → 第一次建立筆記後用 hotkey
@@ -271,12 +274,9 @@ pub fn collapse_all_waypoint_windows(app: &AppHandle) {
             let _ = window.hide();
         }
     }
-    let state = app.state::<AppState>();
     *state.list_window_open.lock().unwrap() = false;
-    // 程式化 collapse（cmd_collapse_all、列表 ✕ 鈕、tray "collapse" item）也算
-    // 使用者明確要收起 → 關閉 active_mode 停止 context 跟隨切換。
-    state.active_mode.store(false, Ordering::SeqCst);
     crate::taskbar::refresh_taskbar_visibility(app);
+    let _ = app.emit("waypoint://collapsed", ());
 }
 
 pub fn open_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>) -> tauri::Result<()> {
@@ -355,8 +355,26 @@ pub async fn cmd_open_note_window(app: AppHandle, note_id: String, context_id: O
 }
 
 #[tauri::command]
-pub async fn cmd_restore_note_window(app: AppHandle, note_id: String, context_id: Option<String>) -> Result<(), String> {
-    build_note_window(&app, &note_id, context_id.as_deref(), false).map_err(|error| error.to_string())
+pub async fn cmd_restore_note_window(app: AppHandle, note_id: String, context_id: Option<String>) -> Result<bool, String> {
+    let state = app.state::<AppState>();
+    let allowed = || can_restore_note(state.active_mode.load(Ordering::SeqCst), state.active_context_id.lock().unwrap().as_deref(), context_id.as_deref());
+    if !allowed() || !crate::storage::notes::note_exists(context_id.as_deref(), &note_id) { return Ok(false); }
+    build_note_window(&app, &note_id, context_id.as_deref(), false).map_err(|error| error.to_string())?;
+    // The detector or a collapse can change state while native creation is in progress.
+    if !allowed() {
+        if let Some(context) = context_id {
+            suspend_saved_note(&app, note_id, context)?;
+        } else if let Some(win) = app.get_webview_window(&format!("note-{note_id}")) {
+            win.hide().map_err(|error| error.to_string())?;
+        }
+        crate::taskbar::refresh_taskbar_visibility(&app);
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn can_restore_note(active: bool, current: Option<&str>, requested: Option<&str>) -> bool {
+    active && (requested.is_none() || requested == current)
 }
 
 #[tauri::command]
@@ -373,34 +391,52 @@ pub async fn cmd_close_note_window(app: AppHandle, note_id: String) -> Result<()
 
 /// Suspend editors only after all webviews confirm their pending writes completed.
 #[tauri::command]
-pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>) -> Result<(), String> {
+pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, source_context: Option<String>, preserve_session: Option<bool>) -> Result<(), String> {
     crate::commands::flush::flush_notes(&app).await?;
     let state = app.state::<AppState>();
     if !state.active_mode.load(Ordering::SeqCst) { return Err("Waypoint 已收起，取消切換。".into()); }
-    for id in note_ids {
+    let mut ids: std::collections::HashSet<_> = note_ids.into_iter().collect();
+    if let Some(context) = source_context {
+        // Capture again after flushing: a note may have opened while JS awaited saves.
+        if preserve_session != Some(true) {
+            crate::session_capture::save_visible(&app, Some(&context)).map_err(|error| error.to_string())?;
+        }
+        let candidates: Vec<_> = state.open_notes_context.lock().unwrap().iter()
+            .filter(|(_, ctx)| ctx.as_deref() == Some(&context)).map(|(id, _)| id.clone()).collect();
+        for id in candidates {
+            if app.get_webview_window(&format!("note-{id}")).is_some_and(|win| win.is_visible().unwrap_or(false)) { ids.insert(id); }
+        }
+    }
+    for id in ids {
         let context = state.open_notes_context.lock().unwrap().get(&id).cloned().flatten();
         let Some(context) = context else { continue }; // Global editors stay visible.
-        let Some(win) = app.get_webview_window(&format!("note-{id}")) else { continue };
-        save_geometry_to_settings(&win, &id);
-        win.hide().map_err(|error| error.to_string())?;
-        let evictions = state.window_cache.lock().unwrap().suspend(id, context);
-        let mut close_error = None;
-        for evicted in evictions {
-            if let Some(old) = app.get_webview_window(&format!("note-{evicted}")) {
-                if let Err(error) = old.destroy() {
-                    let context = state.open_notes_context.lock().unwrap().get(&evicted).cloned().flatten();
-                    if let Some(context) = context {
-                        state.window_cache.lock().unwrap().cancel_eviction(&evicted, context);
-                    }
-                    close_error = Some(error.to_string());
-                }
-            } else {
-                state.window_cache.lock().unwrap().closed(&evicted);
-            }
-        }
-        if let Some(error) = close_error { return Err(error); }
+        suspend_saved_note(&app, id, context)?;
     }
     crate::taskbar::refresh_taskbar_visibility(&app);
+    Ok(())
+}
+
+fn suspend_saved_note(app: &AppHandle, id: String, context: String) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let Some(win) = app.get_webview_window(&format!("note-{id}")) else { return Ok(()) };
+    save_geometry_to_settings(&win, &id);
+    win.hide().map_err(|error| error.to_string())?;
+    let evictions = state.window_cache.lock().unwrap().suspend(id, context);
+    let mut close_error = None;
+    for evicted in evictions {
+        if let Some(old) = app.get_webview_window(&format!("note-{evicted}")) {
+            if let Err(error) = old.destroy() {
+                let context = state.open_notes_context.lock().unwrap().get(&evicted).cloned().flatten();
+                if let Some(context) = context {
+                    state.window_cache.lock().unwrap().cancel_eviction(&evicted, context);
+                }
+                close_error = Some(error.to_string());
+            }
+        } else {
+            state.window_cache.lock().unwrap().closed(&evicted);
+        }
+    }
+    if let Some(error) = close_error { return Err(error); }
     Ok(())
 }
 
@@ -599,6 +635,17 @@ pub async fn cmd_restart_app(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passive_restore_requires_active_mode_and_matching_regional_context() {
+        assert!(can_restore_note(true, Some("editor"), None));
+        assert!(can_restore_note(true, Some("editor"), Some("editor")));
+        assert!(can_restore_note(true, None, None));
+        assert!(!can_restore_note(true, Some("editor"), Some("browser")));
+        assert!(!can_restore_note(true, None, Some("editor")));
+        assert!(!can_restore_note(false, Some("editor"), Some("editor")));
+        assert!(!can_restore_note(false, None, None));
+    }
 
     #[test]
     fn no_windows_open_triggers_open_all() {
