@@ -23,6 +23,45 @@ async function freePort() {
   return port;
 }
 
+async function verifyStartupClose(page, context, data) {
+  const note = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'native-startup', title: 'Loading note' }));
+  const original = '# Loading note\nText saved before view opened';
+  await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('save_content', args), { contextId: note.contextId, noteId: note.id, content: original });
+  await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), note);
+  await expect.poll(() => context.pages().some(candidate => candidate.url().includes(note.id))).toBe(true);
+  const pending = context.pages().find(candidate => candidate.url().includes(note.id));
+  await expect(pending.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+  // Native targets may navigate before CDP attaches. Reload an attached target so
+  // the document-start probe is installed before initialization runs.
+  await pending.addInitScript(() => {
+    window.__readyProbe = { installed: true, calls: [] };
+    const native = window.chrome.webview.postMessage.bind(window.chrome.webview);
+    window.chrome.webview.postMessage = message => {
+      const payload = typeof message === 'string' ? JSON.parse(message) : message;
+      window.__readyProbe.calls.push(payload.cmd);
+      if (payload.cmd !== 'cmd_note_ready') return native(message);
+      window.__releaseNoteReady = () => native(message);
+    };
+  });
+  await pending.reload();
+  try {
+    await expect.poll(() => pending.evaluate(() => typeof window.__releaseNoteReady === 'function')).toBe(true);
+  } catch (error) { console.error('Ready probe:', await pending.evaluate(() => window.__readyProbe ?? null)); throw error; }
+  await expect(pending.locator('.note-window')).toHaveAttribute('data-ready', 'false');
+  await expect(pending.locator('.title-input')).toBeDisabled();
+  await page.evaluate(noteId => {
+    window.__startupClose = 'pending';
+    void window.__TAURI_INTERNALS__.invoke('cmd_close_note_window', { noteId }).then(() => { window.__startupClose = 'done'; }, error => { window.__startupClose = String(error); });
+  }, note.id);
+  expect(await readFile(path.join(data, 'contexts', note.contextId, note.id, 'content.md'), 'utf8')).toBe(original);
+  expect(await page.evaluate(() => window.__startupClose)).toBe('pending');
+  await pending.evaluate(() => { void window.__releaseNoteReady(); });
+  await expect.poll(() => pending.isClosed()).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__startupClose)).toBe('done');
+  expect(await readFile(path.join(data, 'contexts', note.contextId, note.id, 'content.md'), 'utf8')).toBe(original);
+  console.log('PASS: a close requested before the ready handshake waits, preserves the original body, and completes without timeout');
+}
+
 async function verifyContextRename(page, context, data, globalId) {
   const oldId = 'native-rename-old';
   const newId = '工作 & Notes';
@@ -32,7 +71,8 @@ async function verifyContextRename(page, context, data, globalId) {
   await expect.poll(() => context.pages().some(candidate => candidate.url().includes(regional.id))).toBe(true);
   const regionalPage = context.pages().find(candidate => candidate.url().includes(regional.id));
   await expect(regionalPage.locator('.tiptap-editor')).toBeVisible();
-  await regionalPage.waitForTimeout(500);
+  await expect(regionalPage.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+  const originalInstance = new URLSearchParams(new URL(regionalPage.url()).hash.slice(1)).get('instance');
   const source = path.join(data, 'contexts', oldId);
   const target = path.join(data, 'contexts', newId);
   await writeFile(path.join(source, 'session.json'), JSON.stringify({ openContextNotes: [regional.id], openGlobalNotes: [globalId], futureSession: true }));
@@ -86,7 +126,10 @@ async function verifyContextRename(page, context, data, globalId) {
   await expect.poll(() => context.pages().some(candidate => candidate.url().includes(regional.id))).toBe(true);
   const reopened = context.pages().find(candidate => candidate.url().includes(regional.id));
   await expect(reopened.locator('.tiptap-editor')).toContainText('input after context rename');
-  await reopened.waitForTimeout(500);
+  await expect(reopened.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+  await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('cmd_close_note_window', args), { noteId: regional.id, instance: originalInstance });
+  expect(reopened.isClosed()).toBe(false);
+  await expect(reopened.locator('.title-input')).toBeEnabled();
   await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_close_note_window', { noteId }), regional.id);
   await expect.poll(() => reopened.isClosed()).toBe(true);
   await expect(page.locator('.title-input')).toHaveValue('Original');
@@ -150,7 +193,7 @@ async function runCase(mode) {
       console.log('PASS: damaged settings stay unchanged, summary remains visible, and editor can reload after repair');
     }
     await expect(page.locator('.tiptap-editor')).toBeVisible();
-    await page.waitForTimeout(500);
+    await expect(page.locator('.note-window')).toHaveAttribute('data-ready', 'true');
 
     let controller;
     if (mode === 'success') {
@@ -234,7 +277,7 @@ async function runCase(mode) {
       await expect.poll(() => context.pages().some(candidate => candidate.url().includes(regional.id))).toBe(true);
       const regionalPage = context.pages().find(candidate => candidate.url().includes(regional.id));
       await expect(regionalPage.locator('.tiptap-editor')).toBeVisible();
-      await regionalPage.waitForTimeout(500);
+      await expect(regionalPage.locator('.note-window')).toHaveAttribute('data-ready', 'true');
       await regionalPage.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' pending regional input'));
       await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('rename_note', { contextId: note.contextId, noteId: note.id, newTitle: 'Renamed regional only' }), regional);
       await expect(regionalPage.locator('.title-input')).toHaveValue('Renamed regional only');
@@ -266,6 +309,7 @@ async function runCase(mode) {
       console.log('PASS: suspension discovers native regional windows, flushes pending edits, and preserves incomplete restore intent');
     }
     if (mode === 'context-rename') await verifyContextRename(page, context, data, id);
+    if (mode === 'startup-close') await verifyStartupClose(page, context, data);
     const blockedPath = path.join(noteDir, settingsFailure ? 'settings.json.tmp' : 'content.md');
     if (failFirst) {
       if (settingsFailure) await mkdir(blockedPath);
@@ -346,7 +390,7 @@ async function runCase(mode) {
 }
 
 console.log(`Isolated test artifacts: ${artifacts}`);
-const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename'];
+const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close'];
 const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
 if (selectedCase && !cases.includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
 for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);

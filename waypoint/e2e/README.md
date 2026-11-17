@@ -40,6 +40,8 @@ WebView2 導頁失敗。tauri-driver 走 WebDriver 協議，無此問題。
 
 第八個情境在區域筆記仍有待存文字時重新命名 context，確認同一個編輯器仍存在、前後輸入保留、舊 context IPC 轉送至新位置、別名與設定／session／排序／重啟快照同步。也驗證原生穿透及位置保存、唯讀 app.json 造成的回復、以及含中文與 `&` 的名稱可關閉後重新開啟。
 
+第九個情境在 CDP 已連線的筆記視窗重新載入前，安裝文件啟動攔截器，暫停 WebView2 原生訊息通道中的 ready IPC；在原生端要求關窗後才放行，確認視窗會等待、原文保持完整，且放行後可正常保存關閉。這項測試不攔截第一次原生導頁，因為 CDP 可能在初始化後才連上。第八個情境另檢查舊視窗的 instance 識別不能關掉重新建立的新視窗。既有案例改等待 DOM 的 `data-ready`，取代固定 500ms 啟動等待。
+
 ```powershell
 # 在 waypoint 目錄，先建置正式前端與使用內嵌資源的 debug binary
 npm run build
@@ -49,7 +51,7 @@ cd ..
 npm run test:native-close
 ```
 
-預設執行全部八個情境。可設定 `WAYPOINT_NATIVE_CASE=context-rename` 只重跑 context 改名；其他有效值為 `success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`。無效值直接回報錯誤，避免因拼字錯誤而沒有執行測試。
+預設執行全部九個情境。可設定 `WAYPOINT_NATIVE_CASE=startup-close` 只重跑啟動關窗；其他有效值為 `success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`、`context-rename`。無效值直接回報錯誤，避免因拼字錯誤而沒有執行測試。
 
 可用 `WAYPOINT_BINARY` 指定另一份測試 binary。測試啟動獨立的資料目錄及 WebView2 profile，只向該次啟動的 PID 傳送原生關窗訊息，並在結束時清理自己的程序。資料與 log 留在 repository 的 `.tools/native-close-*`，方便失敗分析。測試會暫時開啟本機 CDP 連接埠，僅供此隔離測試使用。這項測試驗證原生關窗事件，不等同於所有平台的鍵盤 Alt+F4／視窗管理員行為已驗證。
 

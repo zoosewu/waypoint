@@ -311,8 +311,10 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
         crate::taskbar::refresh_taskbar_visibility(app);
         return Ok(());
     }
+    let Some(instance) = app.state::<crate::commands::flush::FlushRequests>().prepare(&label, focus) else { return Ok(()) };
     let mut route = tauri::Url::parse("https://waypoint.invalid/").unwrap();
     route.query_pairs_mut().append_pair("view", "note").append_pair("noteId", note_id);
+    route.query_pairs_mut().append_pair("instance", &instance);
     if let Some(context) = context_id { route.query_pairs_mut().append_pair("contextId", context); }
     let url = format!("/#{}", route.query().unwrap());
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
@@ -350,7 +352,17 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
         Ok(_) => crate::write_log_line(&format!("open_note_window: build OK label={label}")),
         Err(e) => crate::write_log_line(&format!("open_note_window: build FAILED label={label}: {e}")),
     }
-    build_res?;
+    if let Err(error) = build_res {
+        app.state::<crate::commands::flush::FlushRequests>().forget(&label);
+        if app.get_webview_window(&label).is_none() {
+            let _access = crate::storage::context_access::read();
+            app.state::<AppState>().open_notes_context.lock().unwrap().remove(note_id);
+        }
+        return Err(error);
+    }
+    if !focus && app.state::<crate::commands::flush::FlushRequests>().focus_requested(&label) {
+        if let Some(win) = app.get_webview_window(&label) { force_raise(&win); }
+    }
     crate::taskbar::refresh_taskbar_visibility(app);
     Ok(())
 }
@@ -398,7 +410,8 @@ pub fn cmd_collapse_all(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn cmd_close_note_window(app: AppHandle, note_id: String) -> Result<(), String> {
+pub async fn cmd_close_note_window(app: AppHandle, note_id: String, instance: Option<String>) -> Result<(), String> {
+    if instance.is_some_and(|token| !app.state::<crate::commands::flush::FlushRequests>().matches_instance(&format!("note-{note_id}"), &token)) { return Ok(()); }
     crate::note_close::close_note(app, note_id).await
 }
 

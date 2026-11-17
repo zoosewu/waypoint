@@ -113,6 +113,9 @@ pub fn run() {
         .manage(commands::flush::FlushRequests::default())
         .manage(note_close::CloseRequests::default())
         .on_page_load(|window, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                window.app_handle().state::<commands::flush::FlushRequests>().loading(window.label());
+            }
             // 記錄 webview 載入事件，輔助定位「白屏」issue：可比對
             // 「open_list/note_window build OK」與「page load Started/Finished」之間是否中斷。
             write_log_line(&format!(
@@ -138,6 +141,7 @@ pub fn run() {
                 let label = window.label().to_string();
                 if let Some(note_id) = label.strip_prefix("note-") {
                     let app = window.app_handle();
+                    app.state::<commands::flush::FlushRequests>().forget(&label);
                     let state = app.state::<AppState>();
                     let eviction = state.window_cache.lock().unwrap().closed(note_id);
                     state.passthrough_state.lock().unwrap().remove(&label);
@@ -167,6 +171,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::notes::list_notes,
+            commands::flush::cmd_note_ready,
             commands::notes::list_note_summaries,
             commands::notes::create_note,
             commands::notes::read_note,

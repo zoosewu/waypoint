@@ -12,6 +12,7 @@
 
   export let content: string = "";
   export let fontSize: number = 14;
+  export let editable = true;
 
   const dispatch = createEventDispatcher<{
     update: { markdown: string };
@@ -20,6 +21,7 @@
 
   let element: HTMLElement;
   let editor: Editor;
+  let initializing = true;
 
   export function getEditor() { return editor; }
 
@@ -28,6 +30,7 @@
   onMount(() => {
     editor = new Editor({
       element,
+      editable,
       extensions: [
         StarterKit.configure({ codeBlock: false }),
         TaskList,
@@ -48,11 +51,13 @@
         },
       },
       onUpdate({ editor }) {
+        if (initializing) return;
         // tiptap v3：API 從 storage.markdown.getMarkdown 改為 editor.getMarkdown()
         const markdown = (editor as any).getMarkdown?.() ?? "";
         dispatch("update", { markdown });
       },
       onSelectionUpdate({ editor }) {
+        if (initializing) return;
         const sel = editor.state.selection;
         dispatch("selection", { from: sel.from, to: sel.to });
       },
@@ -63,13 +68,14 @@
       // 不指定 contentType 會被當 HTML 顯示原貌（# Hello 不變 H1），
       // 必須帶 { contentType: 'markdown' } 讓 @tiptap/markdown 解析。
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      editor.commands.setContent(content, { contentType: "markdown" } as any);
+      editor.commands.setContent(content, { contentType: "markdown", emitUpdate: false } as any);
     }
 
     // 暴露 editor 給 e2e 測試使用（瀏覽器 WebDriver 對 contenteditable 的鍵盤模擬不可靠，
     // 改由測試直接呼叫 editor.commands.insertContent / setContent）。
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).__waypointTiptapEditor = editor;
+    initializing = false;
   });
 
   onDestroy(() => {
@@ -84,6 +90,7 @@
   $: if (editor && editor.view?.dom) {
     (editor.view.dom as HTMLElement).style.fontSize = `${fontSize}px`;
   }
+  $: if (editor && editor.isEditable !== editable) editor.setEditable(editable, false);
 </script>
 
 <div class="editor-wrap" bind:this={element}></div>

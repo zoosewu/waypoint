@@ -65,13 +65,14 @@ export const passthrough = {
 };
 
 export const windows = {
+  noteReady: (instance: string) => invoke<boolean>("cmd_note_ready", { instance }),
   openNote: (noteId: string, contextId: string | null) =>
     invoke<void>("cmd_open_note_window", { noteId, contextId }),
   restoreNote: (noteId: string, contextId: string | null) =>
     invoke<boolean>("cmd_restore_note_window", { noteId, contextId }),
   collapseAll: () => invoke<void>("cmd_collapse_all"),
-  closeNote: (noteId: string) =>
-    invoke<void>("cmd_close_note_window", { noteId }),
+  closeNote: (noteId: string, instance?: string) =>
+    invoke<void>("cmd_close_note_window", { noteId, instance }),
   suspendNotes: (noteIds: string[], sourceContext?: string | null, preserveSession = false) =>
     invoke<void>("cmd_suspend_note_windows", { noteIds, sourceContext, preserveSession }),
   acknowledgeFlush: (requestId: string, error: string | null) =>
