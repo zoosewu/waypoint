@@ -33,7 +33,7 @@ pub struct NoteSettingsPatch {
     pub passthrough: Option<bool>,
 }
 
-fn settings_lock(dir: &Path) -> Arc<Mutex<()>> {
+fn note_lock(dir: &Path) -> Arc<Mutex<()>> {
     static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>> = OnceLock::new();
     let mut locks = LOCKS.get_or_init(Default::default).lock().unwrap();
     // Keep only live transactions/waiters; closed notes do not accumulate locks.
@@ -60,7 +60,7 @@ pub fn update_settings(context_id: Option<&str>, note_id: &str, patch: NoteSetti
         return Err(WaypointError::InvalidSettings("Invalid font size, opacity or window dimensions".into()));
     }
     let dir = note_dir(context_id, note_id);
-    let lock = settings_lock(&dir);
+    let lock = note_lock(&dir);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     if !dir.is_dir() { return Err(WaypointError::NoteNotFound(note_id.into())); }
     let mut settings = read_settings_file(&dir)?;
@@ -135,11 +135,7 @@ pub fn read_note(context_id: Option<&str>, note_id: &str) -> Result<Note, Waypoi
     }
     let content = std::fs::read_to_string(dir.join("content.md"))?;
     let settings = read_settings_file(&dir)?;
-    let title = content
-        .lines()
-        .find(|l| l.starts_with("# "))
-        .map(|l| l.trim_start_matches("# ").to_string())
-        .unwrap_or_else(|| "Untitled".to_string());
+    let title = title_from_content(&content);
     Ok(Note {
         id: note_id.to_string(),
         context_id: context_id.map(|s| s.to_string()),
@@ -151,20 +147,31 @@ pub fn read_note(context_id: Option<&str>, note_id: &str) -> Result<Note, Waypoi
 
 pub fn save_content(context_id: Option<&str>, note_id: &str, content: &str) -> Result<(), WaypointError> {
     let dir = note_dir(context_id, note_id);
+    let lock = note_lock(&dir);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     if !dir.exists() {
         return Err(WaypointError::NoteNotFound(note_id.to_string()));
     }
-    let final_path = dir.join("content.md");
-    let tmp_path = dir.join("content.md.tmp");
-    std::fs::write(&tmp_path, content)?;
-    std::fs::rename(&tmp_path, &final_path)?;
+    crate::storage::atomic_file::write(&dir.join("content.md"), content.as_bytes())?;
+    Ok(())
+}
+
+fn title_from_content(content: &str) -> String {
+    content.lines().find(|line| line.starts_with("# "))
+        .map(|line| line.trim_start_matches("# ").to_string()).unwrap_or_else(|| "Untitled".into())
+}
+
+pub fn validate_title(title: &str) -> Result<(), WaypointError> {
+    if title.contains('\n') || title.contains('\r') {
+        return Err(WaypointError::InvalidSettings("Title must be a single line".into()));
+    }
     Ok(())
 }
 
 #[cfg(test)]
 fn save_settings(context_id: Option<&str>, note_id: &str, settings: &NoteSettings) -> Result<(), WaypointError> {
     let dir = note_dir(context_id, note_id);
-    let lock = settings_lock(&dir);
+    let lock = note_lock(&dir);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     if !dir.exists() {
         return Err(WaypointError::NoteNotFound(note_id.to_string()));
@@ -183,7 +190,7 @@ fn write_settings_file(dir: &Path, settings: &NoteSettings) -> Result<(), Waypoi
 
 pub fn delete_note(context_id: Option<&str>, note_id: &str) -> Result<(), WaypointError> {
     let dir = note_dir(context_id, note_id);
-    let lock = settings_lock(&dir);
+    let lock = note_lock(&dir);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     if !dir.exists() {
         return Err(WaypointError::NoteNotFound(note_id.to_string()));
@@ -205,7 +212,8 @@ pub fn list_notes(context_id: Option<&str>) -> Result<Vec<Note>, WaypointError> 
         let entry = entry?;
         let path = entry.path();
         if path.is_dir() {
-            let note_id = path.file_name().unwrap().to_str().unwrap().to_string();
+            let Some(note_id) = entry.file_name().to_str().map(str::to_owned) else { continue };
+            if note_id.starts_with(".waypoint-") { continue; }
             if let Ok(note) = read_note(context_id, &note_id) {
                 notes.push(note);
             }
@@ -219,11 +227,14 @@ pub fn list_notes(context_id: Option<&str>) -> Result<Vec<Note>, WaypointError> 
 
 /// 重新命名：將 content 首行的 "# title" 換成新的標題（無則插入）。
 pub fn rename_note(context_id: Option<&str>, note_id: &str, new_title: &str) -> Result<(), WaypointError> {
+    validate_title(new_title)?;
     let dir = note_dir(context_id, note_id);
+    let lock = note_lock(&dir);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     if !dir.exists() {
         return Err(WaypointError::NoteNotFound(note_id.to_string()));
     }
-    let content = std::fs::read_to_string(dir.join("content.md")).unwrap_or_default();
+    let content = std::fs::read_to_string(dir.join("content.md"))?;
     let rest = if let Some(nl) = content.find('\n') {
         let first = &content[..nl];
         if first.starts_with("# ") {
@@ -241,30 +252,42 @@ pub fn rename_note(context_id: Option<&str>, note_id: &str, new_title: &str) -> 
     } else {
         format!("# {}\n{}", new_title.trim(), rest)
     };
-    save_content(context_id, note_id, &merged)
+    if merged != content { crate::storage::atomic_file::write(&dir.join("content.md"), merged.as_bytes())?; }
+    Ok(())
 }
 
 /// 複製筆記到指定 context（含 global）。產生新 UUID；content / settings 一起複製。
 /// 會把新 id 附加到目標 context 的 order 尾端。
 pub fn duplicate_note(src_context_id: Option<&str>, src_note_id: &str, dst_context_id: Option<&str>) -> Result<Note, WaypointError> {
     let src_dir = note_dir(src_context_id, src_note_id);
-    if !src_dir.exists() {
-        return Err(WaypointError::NoteNotFound(src_note_id.to_string()));
-    }
+    let mut source = {
+        let lock = note_lock(&src_dir);
+        let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+        read_note(src_context_id, src_note_id)?
+    };
     let new_id = Uuid::new_v4().to_string();
     let dst_dir = note_dir(dst_context_id, &new_id);
-    std::fs::create_dir_all(&dst_dir)?;
-    let content = std::fs::read_to_string(src_dir.join("content.md")).unwrap_or_default();
-    std::fs::write(dst_dir.join("content.md"), &content)?;
-    let settings_str = std::fs::read_to_string(src_dir.join("settings.json"))
-        .unwrap_or_else(|_| "{}".to_string());
-    // 清掉 hotkey：避免兩個 note 共用同一個快捷鍵造成衝突。
-    let mut settings: NoteSettings = serde_json::from_str(&settings_str).unwrap_or_default();
-    settings.hotkey = None;
-    std::fs::write(dst_dir.join("settings.json"), serde_json::to_string_pretty(&settings)?)?;
+    source.settings.hotkey = None;
+    let settings = serde_json::to_vec_pretty(&source.settings)?;
+    let parent = dst_dir.parent().unwrap();
+    std::fs::create_dir_all(parent)?;
+    let staging = parent.join(format!(".waypoint-duplicate-{new_id}.tmp"));
+    std::fs::create_dir(&staging)?;
+    let result = (|| -> Result<(), WaypointError> {
+        crate::storage::atomic_file::write(&staging.join("content.md"), source.content.as_bytes())?;
+        crate::storage::atomic_file::write(&staging.join("settings.json"), &settings)?;
+        std::fs::rename(&staging, &dst_dir)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _ = std::fs::remove_dir_all(&staging); // Exclusive create above establishes ownership.
+        return Err(error);
+    }
     // 附加到目標 order 尾端
     let _ = crate::storage::note_order::append(dst_context_id, &new_id);
-    read_note(dst_context_id, &new_id)
+    source.id = new_id;
+    source.context_id = dst_context_id.map(str::to_owned);
+    Ok(source)
 }
 
 /// 把筆記搬到另一個 context（保留 UUID）。會同步更新 order：從來源移除，加到目標尾端。
@@ -273,22 +296,37 @@ pub fn move_note(src_context_id: Option<&str>, note_id: &str, dst_context_id: Op
         return Ok(()); // noop
     }
     let src_dir = note_dir(src_context_id, note_id);
+    let dst_dir = note_dir(dst_context_id, note_id);
+    if src_dir == dst_dir { return Ok(()); }
+    let (first, second) = if src_dir < dst_dir { (&src_dir, &dst_dir) } else { (&dst_dir, &src_dir) };
+    let first_lock = note_lock(first);
+    let second_lock = note_lock(second);
+    let _first_guard = first_lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+    let _second_guard = second_lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     if !src_dir.exists() {
         return Err(WaypointError::NoteNotFound(note_id.to_string()));
     }
-    let dst_dir = note_dir(dst_context_id, note_id);
+    if dst_dir.exists() { return Err(WaypointError::Io("Destination note already exists".into())); }
     if let Some(parent) = dst_dir.parent() {
         std::fs::create_dir_all(parent)?;
     }
     // 先嘗試 rename（同 fs 情況下最快）。跨 fs 失敗時退回 copy + remove。
-    if std::fs::rename(&src_dir, &dst_dir).is_err() {
-        copy_dir_recursive(&src_dir, &dst_dir)?;
-        std::fs::remove_dir_all(&src_dir)?;
+    if let Err(error) = std::fs::rename(&src_dir, &dst_dir) {
+        if error.kind() != std::io::ErrorKind::CrossesDevices { return Err(error.into()); }
+        copy_publish_move(&src_dir, &dst_dir)?;
     }
     // 更新 order
     let _ = crate::storage::note_order::remove(src_context_id, note_id);
     let _ = crate::storage::note_order::append(dst_context_id, note_id);
     Ok(())
+}
+
+fn copy_publish_move(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let staging = dst.parent().unwrap().join(format!(".waypoint-move-{}.tmp", Uuid::new_v4()));
+    std::fs::create_dir(&staging)?;
+    let result = copy_dir_recursive(src, &staging).and_then(|_| std::fs::rename(&staging, dst));
+    if let Err(error) = result { let _ = std::fs::remove_dir_all(&staging); return Err(error); }
+    std::fs::remove_dir_all(src)
 }
 
 fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
@@ -528,5 +566,115 @@ mod tests {
         std::fs::remove_dir(&blocked).unwrap();
         update_settings(None, &note.id, NoteSettingsPatch { font_size: Some(20), ..Default::default() }).unwrap();
         assert_eq!(read_note(None, &note.id).unwrap().settings.font_size, 20);
+    }
+
+    #[test]
+    fn unreadable_body_never_becomes_empty_content_during_rename_or_copy() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Original").unwrap();
+        let path = note_dir(None, &note.id).join("content.md");
+        let invalid = [0xff, 0xfe, 0x01];
+        std::fs::write(&path, invalid).unwrap();
+        assert!(rename_note(None, &note.id, "New").is_err());
+        assert!(duplicate_note(None, &note.id, Some("copy-target")).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), invalid);
+        assert!(!context_dir("copy-target").exists());
+    }
+
+    #[test]
+    fn copy_rejects_bad_settings_before_creating_destination() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Original").unwrap();
+        let path = note_dir(None, &note.id).join("settings.json");
+        std::fs::write(&path, "{bad json").unwrap();
+        assert!(duplicate_note(None, &note.id, Some("copy-target")).is_err());
+        assert!(!context_dir("copy-target").exists());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "{bad json");
+    }
+
+    #[test]
+    fn readonly_body_is_preserved_on_save_and_rename_failure() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Original").unwrap();
+        let path = note_dir(None, &note.id).join("content.md");
+        let before = std::fs::read(&path).unwrap();
+        let original = std::fs::metadata(&path).unwrap().permissions();
+        let mut readonly = original.clone(); readonly.set_readonly(true);
+        std::fs::set_permissions(&path, readonly).unwrap();
+        assert!(save_content(None, &note.id, "replacement").is_err());
+        assert!(rename_note(None, &note.id, "New").is_err());
+        let copy = duplicate_note(None, &note.id, Some("copy-target")).unwrap();
+        std::fs::set_permissions(&path, original).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), before);
+        assert_eq!(copy.content.as_bytes(), before);
+    }
+
+    #[test]
+    fn concurrent_rename_cannot_restore_an_older_body() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Original").unwrap();
+        std::thread::scope(|scope| {
+            let id = &note.id;
+            scope.spawn(move || {
+                for revision in 0..20 {
+                    save_content(None, id, &format!("# Editor title\n{}payload-{revision}", "body\n".repeat(200))).unwrap();
+                }
+            });
+            scope.spawn(move || {
+                for _ in 0..20 { rename_note(None, id, "Renamed").unwrap(); }
+            });
+        });
+        assert!(read_note(None, &note.id).unwrap().content.ends_with("payload-19"));
+        assert!(std::fs::read_dir(note_dir(None, &note.id)).unwrap().all(|entry|
+            !entry.unwrap().file_name().to_string_lossy().starts_with(".waypoint-")));
+    }
+
+    #[test]
+    fn staged_note_directories_are_not_published_in_lists() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Original").unwrap();
+        let staging = global_dir().join(".waypoint-duplicate-unpublished.tmp");
+        std::fs::create_dir(&staging).unwrap();
+        std::fs::write(staging.join("content.md"), "# Not published").unwrap();
+        std::fs::write(staging.join("settings.json"), "{}").unwrap();
+        assert_eq!(list_notes(None).unwrap().iter().map(|note| note.id.as_str()).collect::<Vec<_>>(), vec![note.id.as_str()]);
+    }
+
+    #[test]
+    fn moving_to_an_existing_note_never_overwrites_it() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Original").unwrap();
+        let target = note_dir(Some("target"), &note.id);
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("content.md"), "# Destination").unwrap();
+        assert!(move_note(None, &note.id, Some("target")).is_err());
+        assert_eq!(read_note(None, &note.id).unwrap().title, "Original");
+        assert_eq!(std::fs::read_to_string(target.join("content.md")).unwrap(), "# Destination");
+    }
+
+    #[test]
+    fn copy_move_publishes_complete_directory_before_removing_source() {
+        let dir = TempDir::new().unwrap();
+        let source = dir.path().join("source");
+        let destination = dir.path().join("destination");
+        std::fs::create_dir_all(source.join("attachments")).unwrap();
+        std::fs::write(source.join("content.md"), "# Body").unwrap();
+        std::fs::write(source.join("attachments/file"), "attachment").unwrap();
+        copy_publish_move(&source, &destination).unwrap();
+        assert!(!source.exists());
+        assert_eq!(std::fs::read_to_string(destination.join("content.md")).unwrap(), "# Body");
+        assert_eq!(std::fs::read_to_string(destination.join("attachments/file")).unwrap(), "attachment");
+    }
+
+    #[test]
+    fn copy_move_failure_keeps_source_and_does_not_publish_partial_destination() {
+        let dir = TempDir::new().unwrap();
+        let source = dir.path().join("not-a-directory");
+        let destination = dir.path().join("destination");
+        std::fs::write(&source, "keep").unwrap();
+        assert!(copy_publish_move(&source, &destination).is_err());
+        assert_eq!(std::fs::read_to_string(source).unwrap(), "keep");
+        assert!(!destination.exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

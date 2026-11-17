@@ -138,8 +138,11 @@ async function runCase(mode) {
       await expect(page.locator('.title-input')).toBeVisible();
       console.log('PASS: collapse works without a list, and stale hidden-session save is ignored');
     }
-    const blockedPath = path.join(noteDir, settingsFailure ? 'settings.json.tmp' : 'content.md.tmp');
-    if (failFirst) await mkdir(blockedPath);
+    const blockedPath = path.join(noteDir, settingsFailure ? 'settings.json.tmp' : 'content.md');
+    if (failFirst) {
+      if (settingsFailure) await mkdir(blockedPath);
+      else await chmod(blockedPath, 0o444);
+    }
     if (settingsFailure) {
       await page.locator('.slider').evaluate(element => {
         element.value = '60';
@@ -148,6 +151,25 @@ async function runCase(mode) {
     }
     await page.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' latest native input'));
     await page.locator('.title-input').fill('Latest native title');
+    let expectedTitle = 'Latest native title';
+    if (mode === 'rename-copy') {
+      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('rename_note', {
+        contextId: null, noteId: 'native-close-note', newTitle: 'Renamed without losing input',
+      }));
+      expectedTitle = 'Renamed without losing input';
+      await expect(page.locator('.title-input')).toHaveValue(expectedTitle);
+      await page.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' input after rename'));
+      const copy = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('duplicate_note', {
+        srcContextId: null, srcNoteId: 'native-close-note', dstContextId: null,
+      }));
+      expect(copy.title).toBe(expectedTitle);
+      expect(copy.content).toContain('latest native input');
+      expect(copy.content).toContain('input after rename');
+      expect(copy.settings.hotkey).toBe(null);
+      expect(copy.settings.future).toEqual({ keep: true });
+      expect(await readFile(path.join(data, 'global', copy.id, 'content.md'), 'utf8')).toBe(copy.content);
+      console.log('PASS: live rename and duplicate include pending input, preserve body/settings, and keep the new title');
+    }
     helper.stdin.write('close\n');
     expect(await line()).toBe('SENT');
     if (failFirst) {
@@ -155,13 +177,14 @@ async function runCase(mode) {
       await expect(page.locator('.title-input')).toBeEnabled();
       await expect(page.locator('.title-input')).toHaveValue('Latest native title');
       expect(page.isClosed()).toBe(false);
-      await rmdir(blockedPath); // Only the empty directory created by this test.
+      if (settingsFailure) await rmdir(blockedPath); // Only the empty directory created by this test.
+      else await chmod(blockedPath, 0o666);
       helper.stdin.write('close\n');
       expect(await line()).toBe('SENT');
     }
     await expect.poll(() => page.isClosed(), { timeout: 10000 }).toBe(true);
     const saved = await readFile(path.join(noteDir, 'content.md'), 'utf8');
-    expect(saved).toContain('# Latest native title');
+    expect(saved).toContain(`# ${expectedTitle}`);
     expect(saved).toContain('latest native input');
     const settings = JSON.parse(await readFile(path.join(noteDir, 'settings.json'), 'utf8'));
     expect(settings.fontSize).toBe(19);
@@ -197,3 +220,4 @@ await runCase('success');
 await runCase('content-retry');
 await runCase('settings-retry');
 await runCase('session');
+await runCase('rename-copy');

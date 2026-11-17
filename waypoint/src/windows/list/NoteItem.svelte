@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Note } from "../../lib/types";
   import { windows, notes as notesApi, context as contextApi } from "../../lib/api";
-  import { emit } from "@tauri-apps/api/event";
   import { createEventDispatcher } from "svelte";
+  import { errorMessage } from "../../lib/errors";
 
   export let note: Note;
   // 保留 prop 相容性，不產生反藍
@@ -26,11 +26,28 @@
   let renameValue = "";
   let availableContexts: string[] = [];
   let deleteDialogOpen = false;
+  let operationError = "";
+  let busy = false;
+
+  async function perform(label: string, operation: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    operationError = "";
+    try { await operation(); }
+    catch (error) {
+      operationError = `${label}失敗：${errorMessage(error)}`;
+      closeMenu();
+      deleteDialogOpen = false;
+    }
+    finally { busy = false; }
+  }
 
   async function handleClick() {
     if (renaming) return;
-    await windows.openNote(note.id, note.contextId);
-    dispatch("opened", { noteId: note.id, isGlobal: note.contextId === null });
+    await perform("開啟", async () => {
+      await windows.openNote(note.id, note.contextId);
+      dispatch("opened", { noteId: note.id, isGlobal: note.contextId === null });
+    });
   }
 
   async function openMenu(e: MouseEvent) {
@@ -46,41 +63,44 @@
   function closeMenu() {
     menuVisible = false;
     submenu = null;
-    renaming = false;
   }
 
   function startRename() {
+    if (busy) return;
     renaming = true;
     renameValue = note.title || "";
     menuVisible = false;
   }
 
   async function submitRename() {
+    if (!renaming || busy) return;
     const newTitle = renameValue.trim();
     if (newTitle && newTitle !== note.title) {
-      await notesApi.rename(note.contextId, note.id, newTitle);
-      // 廣播給可能開著的 NoteWindow（不會回送 title-changed，避免 echo loop）
-      await emit("waypoint://note-renamed-from-list", {
-        noteId: note.id,
-        contextId: note.contextId,
-        title: newTitle,
+      await perform("重新命名", async () => {
+        await notesApi.rename(note.contextId, note.id, newTitle);
+        dispatch("changed");
+        renaming = false;
       });
-      dispatch("changed");
+      return;
     }
     renaming = false;
   }
 
   async function doDuplicate(dstCtx: string | null) {
-    await notesApi.duplicate(note.contextId, note.id, dstCtx);
-    dispatch("changed");
-    closeMenu();
+    await perform("複製", async () => {
+      await notesApi.duplicate(note.contextId, note.id, dstCtx);
+      dispatch("changed");
+      closeMenu();
+    });
   }
 
   async function doMove(dstCtx: string | null) {
     if (dstCtx === note.contextId) { closeMenu(); return; }
-    await notesApi.move(note.contextId, note.id, dstCtx);
-    dispatch("changed");
-    closeMenu();
+    await perform("移動", async () => {
+      await notesApi.move(note.contextId, note.id, dstCtx);
+      dispatch("changed");
+      closeMenu();
+    });
   }
 
   function doDelete() {
@@ -89,9 +109,11 @@
   }
 
   async function confirmDelete() {
-    await notesApi.delete(note.contextId, note.id);
-    dispatch("changed");
-    deleteDialogOpen = false;
+    await perform("刪除", async () => {
+      await notesApi.delete(note.contextId, note.id);
+      dispatch("changed");
+      deleteDialogOpen = false;
+    });
   }
 
   function cancelDelete() {
@@ -130,6 +152,7 @@
     <span class="icon">📄</span>
     <input
       class="rename-input"
+      disabled={busy}
       bind:value={renameValue}
       on:keydown={(e) => {
         if (e.key === "Enter") submitRename();
@@ -158,6 +181,8 @@
     <span class="title">{note.title || "Untitled"}</span>
   </div>
 {/if}
+
+{#if operationError}<p role="alert" class="operation-error">{operationError}</p>{/if}
 
 {#if menuVisible}
   <div class="context-menu" style="left:{menuX}px;top:{menuY}px" on:click|stopPropagation={() => {}}>
@@ -208,6 +233,7 @@
 {/if}
 
 <style>
+  .operation-error { color: var(--accent-danger, #c0392b); font-size: 12px; padding: 0 10px; }
   .note-item {
     display: flex;
     align-items: center;

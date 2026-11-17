@@ -18,17 +18,19 @@ pub fn read_note(context_id: Option<String>, note_id: String) -> Result<Note, Wa
 }
 
 #[tauri::command]
-pub fn save_content(context_id: Option<String>, note_id: String, content: String) -> Result<(), WaypointError> {
-    notes::save_content(context_id.as_deref(), &note_id, &content)
+pub async fn save_content(context_id: Option<String>, note_id: String, content: String) -> Result<(), WaypointError> {
+    tauri::async_runtime::spawn_blocking(move || notes::save_content(context_id.as_deref(), &note_id, &content))
+        .await.map_err(|error| WaypointError::Io(error.to_string()))?
 }
 
 #[tauri::command]
-pub fn save_note_settings(
+pub async fn save_note_settings(
     context_id: Option<String>,
     note_id: String,
     settings: NoteSettingsPatch,
 ) -> Result<NoteSettings, WaypointError> {
-    notes::update_settings(context_id.as_deref(), &note_id, settings)
+    tauri::async_runtime::spawn_blocking(move || notes::update_settings(context_id.as_deref(), &note_id, settings))
+        .await.map_err(|error| WaypointError::Io(error.to_string()))?
 }
 
 #[tauri::command]
@@ -51,13 +53,29 @@ pub async fn delete_note(
 }
 
 #[tauri::command]
-pub fn rename_note(context_id: Option<String>, note_id: String, new_title: String) -> Result<(), WaypointError> {
-    notes::rename_note(context_id.as_deref(), &note_id, &new_title)
+pub async fn rename_note(app: AppHandle, context_id: Option<String>, note_id: String, new_title: String) -> Result<(), WaypointError> {
+    notes::validate_title(&new_title)?;
+    let label = format!("note-{note_id}");
+    if app.get_webview_window(&label).is_some() {
+        let actual_context = app.state::<crate::state::AppState>().open_notes_context.lock().unwrap().get(&note_id).cloned();
+        if actual_context != Some(context_id) { return Err(WaypointError::NoteNotFound(note_id)); }
+        crate::commands::flush::rename_open_note(&app, label, new_title.trim().to_string()).await.map_err(WaypointError::Io)
+    } else {
+        tauri::async_runtime::spawn_blocking(move || notes::rename_note(context_id.as_deref(), &note_id, &new_title))
+            .await.map_err(|error| WaypointError::Io(error.to_string()))?
+    }
 }
 
 #[tauri::command]
-pub fn duplicate_note(src_context_id: Option<String>, src_note_id: String, dst_context_id: Option<String>) -> Result<Note, WaypointError> {
-    notes::duplicate_note(src_context_id.as_deref(), &src_note_id, dst_context_id.as_deref())
+pub async fn duplicate_note(app: AppHandle, src_context_id: Option<String>, src_note_id: String, dst_context_id: Option<String>) -> Result<Note, WaypointError> {
+    let label = format!("note-{src_note_id}");
+    if app.get_webview_window(&label).is_some() {
+        let actual_context = app.state::<crate::state::AppState>().open_notes_context.lock().unwrap().get(&src_note_id).cloned();
+        if actual_context != Some(src_context_id.clone()) { return Err(WaypointError::NoteNotFound(src_note_id)); }
+        crate::commands::flush::flush_note(&app, label).await.map_err(WaypointError::Io)?;
+    }
+    tauri::async_runtime::spawn_blocking(move || notes::duplicate_note(src_context_id.as_deref(), &src_note_id, dst_context_id.as_deref()))
+        .await.map_err(|error| WaypointError::Io(error.to_string()))?
 }
 
 #[tauri::command]

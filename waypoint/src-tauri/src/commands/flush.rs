@@ -34,19 +34,27 @@ impl FlushRequests {
 
 pub async fn flush_notes(app: &AppHandle) -> Result<(), String> {
     let labels: HashSet<_> = app.webview_windows().into_keys().filter(|label| label.starts_with("note-")).collect();
-    flush_targets(app, labels, false).await
+    flush_targets(app, labels, false, None).await
 }
 
 pub async fn flush_note_for_close(app: &AppHandle, label: String) -> Result<(), String> {
-    flush_targets(app, HashSet::from([label]), true).await
+    flush_targets(app, HashSet::from([label]), true, None).await
 }
 
-async fn flush_targets(app: &AppHandle, labels: HashSet<String>, closing: bool) -> Result<(), String> {
+pub async fn flush_note(app: &AppHandle, label: String) -> Result<(), String> {
+    flush_targets(app, HashSet::from([label]), false, None).await
+}
+
+pub async fn rename_open_note(app: &AppHandle, label: String, title: String) -> Result<(), String> {
+    flush_targets(app, HashSet::from([label]), false, Some(title)).await
+}
+
+async fn flush_targets(app: &AppHandle, labels: HashSet<String>, closing: bool, title: Option<String>) -> Result<(), String> {
     let id = uuid::Uuid::new_v4().to_string();
     let requests = app.state::<FlushRequests>();
     let receiver = requests.begin(id.clone(), labels.clone());
     for label in labels {
-        let payload = serde_json::json!({ "requestId": id, "closing": closing });
+        let payload = serde_json::json!({ "requestId": id, "closing": closing, "title": title });
         if let Err(error) = app.emit_to(&label, "waypoint://flush-and-save-now", payload) {
             requests.remove(&id);
             return Err(error.to_string());

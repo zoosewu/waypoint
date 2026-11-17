@@ -52,7 +52,6 @@
   let passthrough = false;
   let transparentIncludesText = true;
   let unlistenPassthrough: UnlistenFn | null = null;
-  let unlistenRenamedFromList: UnlistenFn | null = null;
   let unlistenFlush: UnlistenFn | null = null;
   let unlistenCloseFailed: UnlistenFn | null = null;
   let isClosing = false;
@@ -93,27 +92,26 @@
         if (note) note = { ...note, settings: { ...note.settings, passthrough: on } };
       }
     }).catch(() => null);
-    // 列表右鍵改名 -> 更新本視窗 title（不回送 title-changed 避免 echo loop）
-    unlistenRenamedFromList = await listen<{ noteId: string; contextId: string | null; title: string }>(
-      "waypoint://note-renamed-from-list",
-      (event) => {
-        if (event.payload.noteId !== noteId) return;
-        title = event.payload.title;
-        lastEmittedTitle = title;
-        if (note) note = { ...note, title };
-      }
-    ).catch(() => null);
     // 結束 app 時主程序廣播 flush -> 立即 flushPendingSave
     unlistenCloseFailed = await listen<string>("waypoint://note-close-failed", ({ payload }) => {
       setClosing(false);
       saveError = `無法關閉：${payload}`;
     }).catch(() => null);
-    unlistenFlush = await listen<string | { requestId: string; closing: boolean }>("waypoint://flush-and-save-now", async ({ payload }) => {
+    unlistenFlush = await listen<string | { requestId: string; closing: boolean; title?: string | null }>("waypoint://flush-and-save-now", async ({ payload }) => {
       const requestId = typeof payload === "string" ? payload : payload.requestId;
       const closing = typeof payload === "object" && payload.closing;
+      const requestedTitle = typeof payload === "object" ? payload.title : null;
       if (closing) setClosing(true);
       let error: string | null = null;
-      try { await flushPendingSave(); }
+      try {
+        if (typeof requestedTitle === "string") {
+          if (isClosing) throw new Error("筆記正在關閉，請稍後重試。");
+          clearTimeout(saveTimeout);
+          title = requestedTitle;
+          captureEditorBody();
+          await saveContentAndNotify();
+        } else { await flushPendingSave(); }
+      }
       catch (cause) { error = errorMessage(cause); if (closing) setClosing(false); }
       try {
         if (requestId) await windowsApi.acknowledgeFlush(requestId, error);
@@ -192,7 +190,6 @@
     document.body.classList.remove('note-view');
     unlistenConfigChanged?.();
     unlistenPassthrough?.();
-    unlistenRenamedFromList?.();
     unlistenFlush?.();
     unlistenCloseFailed?.();
     unlistenDeleted?.();
@@ -256,9 +253,7 @@
     menuOpen = true;
   }
 
-  async function flushPendingSave() {
-    if (!note) return;
-    clearTimeout(saveTimeout);
+  function captureEditorBody() {
     if (editorRef) {
       const ed = editorRef.getEditor();
       // tiptap v3：editor.getMarkdown()（舊版 storage.markdown.getMarkdown 在 v3 是 undefined，會吞掉用戶輸入）
@@ -266,6 +261,12 @@
       const md = (ed as any)?.getMarkdown?.() ?? null;
       if (md !== null) body = md;
     }
+  }
+
+  async function flushPendingSave() {
+    if (!note) return;
+    clearTimeout(saveTimeout);
+    captureEditorBody();
     await saveContentAndNotify();
     // 一併 flush 幾何（debounce 中也立刻寫）
     if (geometrySaveTimer) {

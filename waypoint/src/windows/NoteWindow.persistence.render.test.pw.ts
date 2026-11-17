@@ -211,3 +211,56 @@ test("settings failure blocks closing and retry preserves the pending opacity", 
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__saveTest.storedSettings.opacity)).toBe(0.55);
 });
+
+test("rename request includes pending body edits and later saves keep the new title", async ({ page }) => {
+  await mockNote(page);
+  await page.locator(".title-input").fill("Old pending title");
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    (window as any).__waypointTiptapEditor.commands.insertContent("pending body ");
+    await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: { requestId: "rename", closing: false, title: "New title" } });
+  });
+  await expect(page.locator(".title-input")).toHaveValue("New title");
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    (window as any).__waypointTiptapEditor.commands.insertContent("after rename ");
+    await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: "later-flush" });
+  });
+  const latest = await page.evaluate(() => (window as any).__saveTest.writes.at(-1));
+  expect(latest).toContain("# New title");
+  expect(latest).toContain("pending body");
+  expect(latest).toContain("after rename");
+  expect(latest).not.toContain("Old pending title");
+});
+
+test("failed rename keeps pending text available for retry", async ({ page }) => {
+  await mockNote(page);
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    state.fail = true;
+    (window as any).__waypointTiptapEditor.commands.insertContent("keep this body ");
+    await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: { requestId: "failed-rename", closing: false, title: "Retry title" } });
+  });
+  await expect(page.getByRole("alert")).toContainText("儲存失敗");
+  await expect(page.locator(".title-input")).toHaveValue("Retry title");
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    state.fail = false;
+    await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: { requestId: "retry-rename", closing: false, title: "Retry title" } });
+  });
+  expect(await page.evaluate(() => (window as any).__saveTest.writes.at(-1))).toContain("keep this body");
+  expect(await page.evaluate(() => (window as any).__saveTest.acks.at(-1))).toEqual({ requestId: "retry-rename", error: null });
+});
+
+test("rename during closing is rejected without changing the title", async ({ page }) => {
+  await mockNote(page);
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    const flush = state.callbacks[state.listeners["waypoint://flush-and-save-now"]];
+    await flush({ payload: { requestId: "close", closing: true } });
+    await flush({ payload: { requestId: "too-late", closing: false, title: "Do not apply" } });
+  });
+  await expect(page.locator(".title-input")).toHaveValue("Original");
+  await expect(page.locator(".title-input")).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).__saveTest.acks.at(-1).error)).toContain("正在關閉");
+});
