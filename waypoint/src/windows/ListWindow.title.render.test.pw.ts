@@ -3,18 +3,20 @@ import { test, expect } from "@playwright/test";
 test("title events update only the matching context without rereading note files", async ({ page }) => {
   await page.addInitScript(() => {
     const state = (window as any).__listTest = {
-      reads: 0, callbacks: {} as Record<number, (event: any) => void>,
+      reads: 0, fullReads: 0, opens: [] as any[], callbacks: {} as Record<number, (event: any) => void>,
       listeners: {} as Record<string, number>, nextId: 0,
     };
     (window as any).__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "list" }, currentWebview: { label: "list", windowLabel: "list" } },
       invoke: async (cmd: string, args: any) => {
         if (cmd === "get_active_context") return "editor";
-        if (cmd === "list_notes") {
+        if (cmd === "list_note_summaries") {
           state.reads++;
           return [{ id: args.contextId ? "local" : "global", contextId: args.contextId,
-            title: args.contextId ? "Local title" : "Global title", content: "", settings: {} }];
+            title: args.contextId ? "Local title" : "Global title" }];
         }
+        if (cmd === "list_notes" || cmd === "read_note") { state.fullReads++; throw new Error("list must only use summaries"); }
+        if (cmd === "cmd_open_note_window") state.opens.push(args);
         if (cmd === "load_session") return { openContextNotes: [], openGlobalNotes: [] };
         if (cmd === "plugin:event|listen") { state.listeners[args.event] = args.handler; return 0; }
         return null;
@@ -39,4 +41,7 @@ test("title events update only the matching context without rereading note files
   await expect(page.getByText("Updated local", { exact: true })).toBeVisible();
   await expect(page.getByText("Updated global", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as any).__listTest.reads)).toBe(2);
+  await page.locator('.note-item[data-note-id="local"]').click();
+  expect(await page.evaluate(() => (window as any).__listTest.opens)).toEqual([{ noteId: "local", contextId: "editor" }]);
+  expect(await page.evaluate(() => (window as any).__listTest.fullReads)).toBe(0);
 });

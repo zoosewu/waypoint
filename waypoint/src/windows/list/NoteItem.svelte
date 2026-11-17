@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { Note } from "../../lib/types";
+  import type { NoteSummary } from "../../lib/types";
   import { windows, notes as notesApi, context as contextApi } from "../../lib/api";
   import { createEventDispatcher } from "svelte";
   import { errorMessage } from "../../lib/errors";
 
-  export let note: Note;
+  export let note: NoteSummary;
   // 保留 prop 相容性，不產生反藍
   export let isOpen: boolean = false;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars

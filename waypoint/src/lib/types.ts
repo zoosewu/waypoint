@@ -14,10 +14,13 @@ export interface NoteSettings {
   passthrough: boolean;
 }
 
-export interface Note {
+export interface NoteSummary {
   id: string;
   contextId: string | null;
   title: string;
+}
+
+export interface Note extends NoteSummary {
   content: string;
   settings: NoteSettings;
 }

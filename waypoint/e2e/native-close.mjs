@@ -31,9 +31,10 @@ async function runCase(mode) {
   const noteDir = path.join(data, 'global', id);
   await mkdir(noteDir, { recursive: true });
   await writeFile(path.join(noteDir, 'content.md'), '# Original\nNative body');
-  await writeFile(path.join(noteDir, 'settings.json'), JSON.stringify({
+  const initialSettings = JSON.stringify({
     fontSize: 19, opacity: 0.8, passthrough: false, hotkey: 'LegacyKey', future: { keep: true },
-  }));
+  });
+  await writeFile(path.join(noteDir, 'settings.json'), mode === 'load-retry' ? 'broken JSON' : initialSettings);
   await writeFile(path.join(data, 'app_session.json'), JSON.stringify({ openNotes: [{ noteId: id, contextId: null }], listOpen: false }));
   const appConfigPath = path.join(data, 'app.json');
   await writeFile(appConfigPath, JSON.stringify({
@@ -69,11 +70,23 @@ async function runCase(mode) {
     const context = browser.contexts()[0];
     await expect.poll(() => context.pages().some(page => page.url().includes('noteId=')), { timeout: 15000 }).toBe(true);
     const page = context.pages().find(page => page.url().includes('noteId='));
+    if (mode === 'load-retry') {
+      await expect(page.getByRole('alert')).toContainText('無法載入筆記');
+      expect(await readFile(path.join(noteDir, 'content.md'), 'utf8')).toBe('# Original\nNative body');
+      expect(await readFile(path.join(noteDir, 'settings.json'), 'utf8')).toBe('broken JSON');
+      expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_note_summaries', { contextId: null }))).toEqual([{ id, contextId: null, title: 'Original' }]);
+      await writeFile(path.join(noteDir, 'settings.json'), initialSettings);
+      await page.getByRole('button', { name: '重新載入', exact: true }).click();
+      console.log('PASS: damaged settings stay unchanged, summary remains visible, and editor can reload after repair');
+    }
     await expect(page.locator('.tiptap-editor')).toBeVisible();
     await page.waitForTimeout(500);
 
     let controller;
     if (mode === 'success') {
+      const summaries = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_note_summaries', { contextId: null }));
+      expect(summaries).toEqual([{ id, contextId: null, title: 'Original' }]);
+      console.log('PASS: native list summary contains only identity, context, and title');
       await page.evaluate(async () => {
         const invoke = window.__TAURI_INTERNALS__.invoke;
         await Promise.all([
@@ -163,6 +176,8 @@ async function runCase(mode) {
         srcContextId: null, srcNoteId: 'native-close-note', dstContextId: null,
       }));
       expect(copy.title).toBe(expectedTitle);
+      const summaries = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_note_summaries', { contextId: null }));
+      expect(summaries.find(note => note.id === id)).toEqual({ id, contextId: null, title: expectedTitle });
       expect(copy.content).toContain('latest native input');
       expect(copy.content).toContain('input after rename');
       expect(copy.settings.hotkey).toBe(null);
@@ -221,3 +236,4 @@ await runCase('content-retry');
 await runCase('settings-retry');
 await runCase('session');
 await runCase('rename-copy');
+await runCase('load-retry');

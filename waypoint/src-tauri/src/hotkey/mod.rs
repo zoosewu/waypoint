@@ -328,8 +328,8 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
         .background_color(Color(0, 0, 0, 0));
 
     // 套用 settings.window_bounds（item 7：每次 move/resize 即時記憶）
-    if let Ok(note) = crate::storage::notes::read_note(context_id, note_id) {
-        if let Some(b) = note.settings.window_bounds {
+    if let Ok(settings) = crate::storage::notes::read_settings(context_id, note_id) {
+        if let Some(b) = settings.window_bounds {
             builder = builder
                 .position(b.x as f64, b.y as f64)
                 .inner_size(b.width as f64, b.height as f64);

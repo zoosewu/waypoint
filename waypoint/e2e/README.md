@@ -34,6 +34,8 @@ WebView2 導頁失敗。tauri-driver 走 WebDriver 協議，無此問題。
 
 第五個情境會在正文尚待自動儲存時重新命名，再輸入文字後立即複製，確認原筆記與副本保留最新正文及新標題。正文故障情境使用唯讀檔案，設定故障情境使用被阻擋的暫存檔路徑；兩者皆驗證解除故障後可重試。
 
+第六個情境以損壞的筆記設定啟動，確認列表摘要仍能讀取、編輯器顯示錯誤且不覆寫原檔，修復設定後可重新載入並正常保存／關窗。正常與改名情境也檢查摘要 IPC 只包含 id、contextId、title。
+
 ```powershell
 # 在 waypoint 目錄，先建置正式前端與使用內嵌資源的 debug binary
 npm run build
@@ -44,3 +46,5 @@ npm run test:native-close
 ```
 
 可用 `WAYPOINT_BINARY` 指定另一份測試 binary。測試啟動獨立的資料目錄及 WebView2 profile，只向該次啟動的 PID 傳送原生關窗訊息，並在結束時清理自己的程序。資料與 log 留在 repository 的 `.tools/native-close-*`，方便失敗分析。測試會暫時開啟本機 CDP 連接埠，僅供此隔離測試使用。這項測試驗證原生關窗事件，不等同於所有平台的鍵盤 Alt+F4／視窗管理員行為已驗證。
+
+瀏覽器渲染測試若使用既有 preview server，每次重新建置後都應重啟該 server，再執行 `npm run test:render`。舊 SvelteKit preview 程序會保留前次資源 manifest，可能請求已被新建置移除的檔案並結束程序。

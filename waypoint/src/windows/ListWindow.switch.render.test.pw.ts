@@ -15,7 +15,7 @@ test("context switches preserve global windows and ignore duplicate events", asy
         if (cmd === "cmd_suspend_note_windows" && state.failSuspend) throw new Error("disk full");
         if (cmd === "cmd_exit_app_with_flush" && state.failExit) throw new Error("save timed out");
         if (cmd === "cmd_collapse_all" && state.failCollapse) throw new Error("session read-only");
-        if (cmd === "list_notes") return [];
+        if (cmd === "list_note_summaries") return [];
         if (cmd === "load_session") return { openContextNotes: [`local-${args.contextId}`], openGlobalNotes: ["global"] };
         if (cmd === "plugin:event|listen") { state.listeners[args.event] = args.handler; return 0; }
         return null;

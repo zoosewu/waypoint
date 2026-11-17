@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::io::{BufRead, BufReader};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -107,6 +108,44 @@ pub struct Note {
     pub settings: NoteSettings,
 }
 
+/// Lists do not need editor bodies or display settings.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteSummary {
+    pub id: String,
+    pub context_id: Option<String>,
+    pub title: String,
+}
+
+fn read_title(mut reader: impl BufRead) -> std::io::Result<String> {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 { return Ok("Untitled".into()); }
+        // Match str::lines used by full note reads, including CRLF and final lines.
+        let text = line.strip_suffix('\n').map(|s| s.strip_suffix('\r').unwrap_or(s)).unwrap_or(&line);
+        if text.starts_with("# ") { return Ok(text.trim_start_matches("# ").to_string()); }
+    }
+}
+
+pub fn list_note_summaries(context_id: Option<&str>) -> Result<Vec<NoteSummary>, WaypointError> {
+    let dir = match context_id { Some(ctx) => context_dir(ctx), None => global_dir() };
+    if !dir.exists() { return Ok(vec![]); }
+    let mut summaries = vec![];
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if !entry.path().is_dir() { continue; }
+        let Some(id) = entry.file_name().to_str().map(str::to_owned) else { continue };
+        if id.starts_with(".waypoint-") { continue; }
+        let title = std::fs::File::open(entry.path().join("content.md")).and_then(|file| read_title(BufReader::new(file)));
+        if let Ok(title) = title {
+            summaries.push(NoteSummary { id, context_id: context_id.map(str::to_owned), title });
+        }
+    }
+    let order = crate::storage::note_order::load(context_id);
+    Ok(crate::storage::note_order::apply_order(&order, summaries, |note| note.id.as_str()))
+}
+
 pub fn note_exists(context_id: Option<&str>, note_id: &str) -> bool {
     note_dir(context_id, note_id).exists()
 }
@@ -143,6 +182,13 @@ pub fn read_note(context_id: Option<&str>, note_id: &str) -> Result<Note, Waypoi
         content,
         settings,
     })
+}
+
+/// Native window creation needs bounds, without a second read of the Markdown body.
+pub fn read_settings(context_id: Option<&str>, note_id: &str) -> Result<NoteSettings, WaypointError> {
+    let dir = note_dir(context_id, note_id);
+    if !dir.is_dir() { return Err(WaypointError::NoteNotFound(note_id.to_string())); }
+    read_settings_file(&dir)
 }
 
 pub fn save_content(context_id: Option<&str>, note_id: &str, content: &str) -> Result<(), WaypointError> {
@@ -403,6 +449,102 @@ mod tests {
         create_note(Some("steam"), "Note 2").unwrap();
         let notes = list_notes(Some("steam")).unwrap();
         assert_eq!(notes.len(), 2);
+    }
+
+    #[test]
+    fn streamed_titles_match_full_reads_for_legacy_and_current_markdown() {
+        for content in ["", "plain body", "# Title\nbody", "before\r\n# 標題\r\nbody", "## nested\n# First\n# Second", "# # Repeated", "# Title\r", "# \n", "# Last"] {
+            assert_eq!(read_title(std::io::Cursor::new(content.as_bytes())).unwrap(), title_from_content(content), "{content:?}");
+        }
+    }
+
+    #[test]
+    fn summary_title_reader_stops_before_large_body() {
+        let content = format!("# Small title\n{}", "body\n".repeat(200_000));
+        let mut reader = BufReader::new(std::io::Cursor::new(content.as_bytes()));
+        assert_eq!(read_title(&mut reader).unwrap(), "Small title");
+        assert!(reader.get_ref().position() <= 8192, "should only read the initial buffer");
+    }
+
+    #[test]
+    fn native_settings_read_does_not_load_or_validate_the_body() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Bounds").unwrap();
+        let expected = update_settings(None, &note.id, NoteSettingsPatch {
+            window_bounds: Some(WindowBounds { x: 100, y: -40, width: 420, height: 600 }),
+            ..Default::default()
+        }).unwrap();
+        std::fs::remove_file(note_dir(None, &note.id).join("content.md")).unwrap();
+        assert_eq!(read_settings(None, &note.id).unwrap(), expected);
+        assert!(read_note(None, &note.id).is_err());
+        assert!(read_settings(None, "missing").is_err());
+    }
+
+    #[test]
+    fn summaries_preserve_order_scope_and_title_without_loading_settings() {
+        let (_dir, _guard) = setup();
+        let first = create_note(Some("editor"), "First").unwrap();
+        let second = create_note(Some("editor"), "第二篇").unwrap();
+        create_note(None, "Global").unwrap();
+        crate::storage::note_order::save(Some("editor"), &[second.id.clone(), first.id.clone()]).unwrap();
+        std::fs::write(note_dir(Some("editor"), &first.id).join("settings.json"), "broken JSON").unwrap();
+        let staging = context_dir("editor").join(".waypoint-duplicate-incomplete.tmp");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("content.md"), "# Incomplete").unwrap();
+        let summaries = list_note_summaries(Some("editor")).unwrap();
+        assert_eq!(summaries, vec![
+            NoteSummary { id: second.id, context_id: Some("editor".into()), title: "第二篇".into() },
+            NoteSummary { id: first.id.clone(), context_id: Some("editor".into()), title: "First".into() },
+        ]);
+        let json = serde_json::to_value(&summaries).unwrap();
+        assert_eq!(json[0].as_object().unwrap().len(), 3);
+        assert!(json[0].get("content").is_none());
+        assert!(json[0].get("settings").is_none());
+        assert!(read_note(Some("editor"), &first.id).is_err(), "editor read must still validate settings");
+        assert!(list_note_summaries(Some("missing")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn summaries_skip_missing_or_unreadable_titles_without_hiding_valid_notes() {
+        let (_dir, _guard) = setup();
+        let valid = create_note(None, "Valid").unwrap();
+        let invalid = create_note(None, "Invalid").unwrap();
+        std::fs::write(note_dir(None, &invalid.id).join("content.md"), [0xff, 0xfe]).unwrap();
+        let missing = create_note(None, "Missing").unwrap();
+        std::fs::remove_file(note_dir(None, &missing.id).join("content.md")).unwrap();
+        let summaries = list_note_summaries(None).unwrap();
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].id, valid.id);
+    }
+
+    /// Reproduce with cargo test benchmark_note_lists -- --ignored --nocapture.
+    /// Includes disk reads and JSON serialization; excludes fixture setup, uses warm medians.
+    #[test]
+    #[ignore = "Manual list performance benchmark with isolated temporary notes"]
+    fn benchmark_note_lists() {
+        let (_dir, _guard) = setup();
+        let notes: Vec<_> = (0..160).map(|i| create_note(None, &format!("Benchmark {i}")).unwrap()).collect();
+        for (name, size, heading_first) in [("small", 1024, true), ("large", 256 * 1024, true), ("legacy_late_heading", 256 * 1024, false)] {
+            let body = "line of markdown body\n".repeat(size / 22);
+            for note in &notes {
+                let content = if heading_first { format!("# {}\n{body}", note.title) } else { format!("{body}\n# {}\n", note.title) };
+                std::fs::write(note_dir(None, &note.id).join("content.md"), content).unwrap();
+            }
+            let mut full_times = vec![];
+            let mut summary_times = vec![];
+            let mut full_bytes = 0;
+            let mut summary_bytes = 0;
+            for sample in 0..6 {
+                let start = std::time::Instant::now();
+                full_bytes = serde_json::to_vec(&list_notes(None).unwrap()).unwrap().len();
+                if sample > 0 { full_times.push(start.elapsed()); }
+                let start = std::time::Instant::now();
+                summary_bytes = serde_json::to_vec(&list_note_summaries(None).unwrap()).unwrap().len();
+                if sample > 0 { summary_times.push(start.elapsed()); }
+            }
+            full_times.sort(); summary_times.sort();
+            println!("{name}: notes={} full_ms={:.3} summary_ms={:.3} full_bytes={full_bytes} summary_bytes={summary_bytes}", notes.len(), full_times[2].as_secs_f64() * 1000.0, summary_times[2].as_secs_f64() * 1000.0);
+        }
     }
 
     #[test]

@@ -40,6 +40,8 @@
   });
 
   let note: Note | null = null;
+  let loadError = "";
+  let loading = false;
   let title: string = "";
   let body: string = "";
   let lastEmittedTitle: string = "";
@@ -70,17 +72,30 @@
   let geometrySaveTimer: ReturnType<typeof setTimeout> | null = null;
   let saveGeometry: () => Promise<void> = async () => {};
 
+  async function loadNote() {
+    if (loading || isClosing) return;
+    loading = true;
+    try {
+      const loaded = await notesApi.read(contextId, noteId);
+      if (!loaded) throw new Error("找不到筆記。");
+      const parsed = parseTitleContent(loaded.content);
+      passthrough = loaded.settings.passthrough ?? false;
+      title = parsed.title || loaded.title || "";
+      body = parsed.body;
+      lastEmittedTitle = title;
+      note = loaded;
+      loadError = "";
+    } catch (error) {
+      loadError = `無法載入筆記：${errorMessage(error)}`;
+    } finally {
+      loading = false;
+    }
+  }
+
   onMount(async () => {
     // 同步加上 class（不等 await），避免閃爍
     document.body.classList.add('note-view');
-    note = await notesApi.read(contextId, noteId);
-    if (note) {
-      passthrough = note.settings.passthrough ?? false;
-      const parsed = parseTitleContent(note.content);
-      title = parsed.title || note.title || "";
-      body = parsed.body;
-      lastEmittedTitle = title;
-    }
+    await loadNote();
     transparentIncludesText = await configApi.getTransparentIncludesText().catch(() => true);
     unlistenConfigChanged = await listen("waypoint://config-changed", async () => {
       transparentIncludesText = await configApi.getTransparentIncludesText().catch(() => true);
@@ -106,6 +121,7 @@
       try {
         if (typeof requestedTitle === "string") {
           if (isClosing) throw new Error("筆記正在關閉，請稍後重試。");
+          if (!note) throw new Error(loadError || "筆記尚未載入，請稍後重試。");
           clearTimeout(saveTimeout);
           title = requestedTitle;
           captureEditorBody();
@@ -378,6 +394,17 @@
     </div>
 
   </div>
+{:else if loadError}
+  <div class="note-window">
+    <DraggableTitlebar label={`note-${noteId}`}>
+      <span class="note-title">無法載入筆記</span>
+      <button on:click={handleClose} disabled={isClosing} title="關閉筆記">✕</button>
+    </DraggableTitlebar>
+    <div class="load-error">
+      <p role="alert">{loadError}</p>
+      <button on:click={loadNote} disabled={loading || isClosing}>重新載入</button>
+    </div>
+  </div>
 {/if}
 
 <style>
@@ -395,6 +422,7 @@
   .note-window.translucent-text {
     opacity: var(--note-bg-alpha, 1);
   }
+  .load-error { padding: 12px; overflow-wrap: anywhere; }
   .note-title {
     font-size: 12px;
     color: var(--text-secondary);

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { Note } from "../../lib/types";
+  import type { NoteSummary } from "../../lib/types";
   import NoteItem from "./NoteItem.svelte";
   import { notes as notesApi } from "../../lib/api";
   import { createEventDispatcher } from "svelte";
 
-  export let notes: Note[] = [];
+  export let notes: NoteSummary[] = [];
   export let openNoteIds: string[] = [];
 
   const dispatch = createEventDispatcher<{

@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Note, NoteSettings, NoteSettingsPatch, Session, AppConfig } from "./types";
+import type { Note, NoteSummary, NoteSettings, NoteSettingsPatch, Session, AppConfig } from "./types";
 
 export const notes = {
   list: (contextId: string | null) =>
-    invoke<Note[]>("list_notes", { contextId }),
+    invoke<NoteSummary[]>("list_note_summaries", { contextId }),
   create: (contextId: string | null, title: string) =>
     invoke<Note>("create_note", { contextId, title }),
   read: (contextId: string | null, noteId: string) =>

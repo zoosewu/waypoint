@@ -1,14 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function mockNote(page: Page) {
-  await page.addInitScript(() => {
+async function mockNote(page: Page, failRead = false) {
+  await page.addInitScript((failRead: boolean) => {
     const state = (window as any).__saveTest = {
       writes: [] as string[], closed: false, hold: false, fail: false,
       release: null as (() => void) | null,
       callbacks: {} as Record<number, (event: any) => unknown>, listeners: {} as Record<string, number>, nextId: 0,
       acks: [] as { requestId: string; error: string | null }[],
       settingsWrites: [] as any[],
-      failSettings: false,
+      failSettings: false, failRead,
       storedSettings: { fontSize: 14, opacity: 1, passthrough: false, windowBounds: null } as any,
     };
     (window as any).__TAURI_INTERNALS__ = {
@@ -25,6 +25,7 @@ async function mockNote(page: Page) {
         if (cmd === "plugin:window|outer_position") return { x: 240, y: 120 };
         if (cmd === "plugin:window|outer_size") return { width: 840, height: 600 };
         if (cmd === "plugin:window|scale_factor") return 2;
+        if (cmd === "read_note" && state.failRead) throw { Io: "settings JSON is invalid" };
         if (cmd === "read_note") return {
           id: "x", contextId: null, title: "Original", content: "# Original\nbody",
           settings: { fontSize: 14, opacity: 1, hotkey: null, windowBounds: null, passthrough: false },
@@ -49,12 +50,36 @@ async function mockNote(page: Page) {
       transformCallback: (fn: (event: any) => unknown) => { const id = ++state.nextId; state.callbacks[id] = fn; return id; },
       unregisterCallback: () => {}, convertFileSrc: (s: string) => s,
     };
-  });
+  }, failRead);
   await page.goto("/#view=note&noteId=x");
-  await expect(page.locator(".tiptap-editor")).toBeVisible();
+  if (failRead) await expect(page.getByRole("alert")).toContainText("settings JSON is invalid");
+  else await expect(page.locator(".tiptap-editor")).toBeVisible();
   // Allow the initial editor transaction to settle before exercising writes.
   await page.waitForTimeout(250);
 }
+
+test("failed note reads show an error and can reload after the file is repaired", async ({ page }) => {
+  await mockNote(page, true);
+  expect(await page.evaluate(() => (window as any).__saveTest.writes)).toEqual([]);
+  await page.evaluate(() => { (window as any).__saveTest.failRead = false; });
+  await page.getByRole("button", { name: "重新載入", exact: true }).click();
+  await expect(page.locator(".tiptap-editor")).toBeVisible();
+  await expect(page.locator(".title-input")).toHaveValue("Original");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("unloaded notes reject rename and can close without writing empty content", async ({ page }) => {
+  await mockNote(page, true);
+  await expect.poll(() => page.evaluate(() => Boolean((window as any).__saveTest.listeners["waypoint://flush-and-save-now"]))).toBe(true);
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: { requestId: "rename-unloaded", closing: false, title: "Must not overwrite" } });
+  });
+  expect(await page.evaluate(() => (window as any).__saveTest.acks.at(-1).error)).toContain("settings JSON is invalid");
+  await page.getByTitle("關閉筆記", { exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__saveTest.closed)).toBe(true);
+  expect(await page.evaluate(() => (window as any).__saveTest.writes)).toEqual([]);
+});
 
 test("closing waits for an in-flight save and then persists the newest title", async ({ page }) => {
   await mockNote(page);

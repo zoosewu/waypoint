@@ -8,13 +8,20 @@ pub fn list_notes(context_id: Option<String>) -> Result<Vec<Note>, WaypointError
 }
 
 #[tauri::command]
+pub async fn list_note_summaries(context_id: Option<String>) -> Result<Vec<notes::NoteSummary>, WaypointError> {
+    tauri::async_runtime::spawn_blocking(move || notes::list_note_summaries(context_id.as_deref()))
+        .await.map_err(|error| WaypointError::Io(error.to_string()))?
+}
+
+#[tauri::command]
 pub fn create_note(context_id: Option<String>, title: String) -> Result<Note, WaypointError> {
     notes::create_note(context_id.as_deref(), &title)
 }
 
 #[tauri::command]
-pub fn read_note(context_id: Option<String>, note_id: String) -> Result<Note, WaypointError> {
-    notes::read_note(context_id.as_deref(), &note_id)
+pub async fn read_note(context_id: Option<String>, note_id: String) -> Result<Note, WaypointError> {
+    tauri::async_runtime::spawn_blocking(move || notes::read_note(context_id.as_deref(), &note_id))
+        .await.map_err(|error| WaypointError::Io(error.to_string()))?
 }
 
 #[tauri::command]

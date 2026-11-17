@@ -3,12 +3,12 @@ import { test, expect, type Page } from "@playwright/test";
 async function mockList(page: Page) {
   await page.addInitScript(() => {
     const state = (window as any).__operationTest = { failRename: true, renameCalls: 0 };
-    const note = { id: "x", contextId: null, title: "Original", content: "# Original\nbody", settings: {} };
+    const note = { id: "x", contextId: null, title: "Original" };
     (window as any).__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "list" }, currentWebview: { label: "list", windowLabel: "list" } },
       invoke: async (command: string, args: any) => {
         if (command === "get_active_context") return null;
-        if (command === "list_notes") return [{ ...note }];
+        if (command === "list_note_summaries") return [{ ...note }];
         if (command === "load_session") return { openContextNotes: [], openGlobalNotes: [] };
         if (command === "list_contexts") return [];
         if (command === "rename_note") {
