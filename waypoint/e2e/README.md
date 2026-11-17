@@ -51,8 +51,14 @@ cd ..
 npm run test:native-close
 ```
 
-預設執行全部九個情境。可設定 `WAYPOINT_NATIVE_CASE=startup-close` 只重跑啟動關窗；其他有效值為 `success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`、`context-rename`。無效值直接回報錯誤，避免因拼字錯誤而沒有執行測試。
+第十個情境會顯示兩個屬於測試程序的 Windows Forms 視窗，依序切換原生焦點。確認前景事件實際觸發 context 更新（log 的 `source=event`），同一視窗改標題仍可由輪詢更新、切回筆記保留原 context、收起後繼續更新狀態但停止通知。測試也確認一般模式不輸出詳細標題／心跳紀錄；觀察自家焦點時會刻意等待超過兩輪備援輪詢，檢查不會誤切。測試期間請讓它完成焦點操作。
+
+預設執行全部十個情境。可設定 `WAYPOINT_NATIVE_CASE=foreground` 只重跑前景切換，或 `startup-close` 只重跑啟動關窗；其他有效值為 `success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`、`context-rename`。無效值直接回報錯誤，避免因拼字錯誤而沒有執行測試。
 
 可用 `WAYPOINT_BINARY` 指定另一份測試 binary。測試啟動獨立的資料目錄及 WebView2 profile，只向該次啟動的 PID 傳送原生關窗訊息，並在結束時清理自己的程序。資料與 log 留在 repository 的 `.tools/native-close-*`，方便失敗分析。測試會暫時開啟本機 CDP 連接埠，僅供此隔離測試使用。這項測試驗證原生關窗事件，不等同於所有平台的鍵盤 Alt+F4／視窗管理員行為已驗證。
 
 瀏覽器渲染測試若使用既有 preview server，每次重新建置後都應重啟該 server，再執行 `npm run test:render`。舊 SvelteKit preview 程序會保留前次資源 manifest，可能請求已被新建置移除的檔案並結束程序。
+
+## 前景偵測診斷
+
+啟動 Waypoint 前設定 `WAYPOINT_FOREGROUND_DIAGNOSTICS=1`，可啟用程序變更與每 30 秒的詳細心跳；其中包含視窗標題。關閉 Waypoint 並移除此環境變數後重新啟動即可恢復一般模式。一般模式只保留 context 變更紀錄，偵測不可用的同類連續訊息每分鐘最多一次；使用標題識別時，context 名稱仍可能來自視窗標題。這個開關只控制背景偵測的詳細紀錄。

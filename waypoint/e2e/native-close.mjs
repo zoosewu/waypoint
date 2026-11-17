@@ -23,6 +23,57 @@ async function freePort() {
   return port;
 }
 
+async function verifyForeground(page, appPid, readLogs) {
+  const helper = spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'e2e/native-foreground-window.ps1'), '-TargetProcessId', String(appPid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  let errors = '';
+  helper.stdin.on('error', () => {});
+  helper.stderr.on('data', value => { errors += value; });
+  const lines = readline.createInterface({ input: helper.stdout });
+  const iterator = lines[Symbol.asyncIterator]();
+  async function command(value, expected) {
+    if (value) helper.stdin.write(`${value}\n`);
+    let timer;
+    try {
+      const line = await Promise.race([iterator.next(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Foreground helper timed out: ${errors}`)), 10000); })]);
+      if (line.done) throw new Error(`Foreground helper exited: ${errors}`);
+      expect(line.value).toBe(expected);
+    } finally { clearTimeout(timer); }
+  }
+  const active = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('get_active_context'));
+  try {
+    await command(null, 'READY');
+    expect(readLogs()).toContain('foreground wakeup: WinEventHook installed');
+    await command('a', 'FOCUSED');
+    await expect.poll(active).toBe('waypoint focus a');
+    const before = readLogs().length;
+    await command('b', 'FOCUSED');
+    await expect.poll(active).toBe('waypoint focus b');
+    await expect.poll(() => readLogs().slice(before)).toContain('active-context-changed: emit ctx_id=waypoint focus b source=event');
+    await command('title', 'RENAMED');
+    await expect.poll(active).toBe('waypoint focus renamed');
+    expect(readLogs()).toContain('active-context-changed: emit ctx_id=waypoint focus renamed source=poll');
+    // Own WebView focus retains the last external context.
+    await command('own', 'FOCUSED');
+    // Observe more than two fallback polls to detect accidental self switching.
+    await page.waitForTimeout(450);
+    expect(await active()).toBe('waypoint focus renamed');
+    // Collapsing stops notifications but keeps tracking the next context.
+    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_collapse_all'));
+    const collapsed = readLogs().length;
+    await command('a', 'FOCUSED');
+    await expect.poll(active).toBe('waypoint focus a');
+    await expect.poll(() => readLogs().slice(collapsed)).toContain('active-context-changed: SKIP (inactive) ctx_id=waypoint focus a');
+    expect(readLogs().slice(collapsed)).not.toContain('active-context-changed: emit');
+    expect(readLogs()).not.toContain('heartbeat');
+    expect(readLogs()).not.toContain('title=');
+    console.log('PASS: native foreground events switch contexts; title polling, own focus, inactive tracking, and quiet diagnostics remain correct');
+  } finally {
+    helper.stdin.end('stop\n');
+    lines.close();
+    helper.kill();
+  }
+}
+
 async function verifyStartupClose(page, context, data) {
   const note = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'native-startup', title: 'Loading note' }));
   const original = '# Loading note\nText saved before view opened';
@@ -152,7 +203,7 @@ async function runCase(mode) {
   const appConfigPath = path.join(data, 'app.json');
   await writeFile(appConfigPath, JSON.stringify({
     hotkey: 'Ctrl+Shift+Space', passthroughHotkey: 'Ctrl+Shift+Q', futureApp: true,
-    contexts: { 'native-unused': { matchBy: 'process', futureContext: 42 }, 'native-rename-old': { matchBy: 'process', futureContext: 'kept' } },
+    contexts: { 'native-unused': { matchBy: 'process', futureContext: 42 }, 'native-rename-old': { matchBy: 'process', futureContext: 'kept' }, ...(mode === 'foreground' ? { powershell: { matchBy: 'title' } } : {}) },
   }));
   const sessionDir = path.join(data, 'contexts', 'native-session');
   const sessionPath = path.join(sessionDir, 'session.json');
@@ -162,6 +213,8 @@ async function runCase(mode) {
   const app = spawn(binary, [], {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, WAYPOINT_DATA_DIR: data,
+      WAYPOINT_FOREGROUND_DIAGNOSTICS: '0',
+      ...(mode === 'foreground' ? { WAYPOINT_E2E: '1' } : {}),
       WEBVIEW2_USER_DATA_FOLDER: path.join(data, 'webview'),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1 --log-file="${path.join(data, 'webview-debug.log')}"` },
   });
@@ -194,6 +247,12 @@ async function runCase(mode) {
     }
     await expect(page.locator('.tiptap-editor')).toBeVisible();
     await expect(page.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+
+    if (mode === 'foreground') {
+      await expect.poll(() => context.pages().some(candidate => candidate.url().includes('view=list'))).toBe(true);
+      await verifyForeground(page, app.pid, () => logs);
+      return;
+    }
 
     let controller;
     if (mode === 'success') {
@@ -390,7 +449,7 @@ async function runCase(mode) {
 }
 
 console.log(`Isolated test artifacts: ${artifacts}`);
-const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close'];
+const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground'];
 const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
 if (selectedCase && !cases.includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
 for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);

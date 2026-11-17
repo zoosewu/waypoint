@@ -1,4 +1,3 @@
-use crate::context::detector::get_focused_window;
 use crate::state::AppState;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -111,7 +110,6 @@ pub fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), Box<dyn std:
 }
 
 fn run_hotkey_cycle(app: &AppHandle) {
-        let window_info = get_focused_window();
         let state = app.state::<AppState>();
         let list_open = *state.list_window_open.lock().unwrap();
         // 注意：collapse 只 .hide() 不 close，hidden window 仍會留在 webview_windows 裡。
@@ -124,7 +122,6 @@ fn run_hotkey_cycle(app: &AppHandle) {
         // 注意：active_context_id 由 foreground_watcher 持續維護，hotkey path 不再
         // 自行覆寫（v0.2.x 的舊邏輯會在「按 hotkey 時 waypoint 自家視窗剛好前景」
         // 場景下污染 state 變成 ctx="waypoint"，閃一下才被 watcher 修回）。
-        let _ = window_info;
         match action {
             HotkeyAction::OpenAll | HotkeyAction::OpenList => {
                 // 使用者明確呼叫：開啟 list + 還原上次 session 中的 note。
