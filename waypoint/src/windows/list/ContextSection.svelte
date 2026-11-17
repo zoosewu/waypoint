@@ -4,6 +4,7 @@
   import ConfirmDialog from "../ConfirmDialog.svelte";
   import { context as contextApi, notes as notesApi } from "../../lib/api";
   import { createEventDispatcher } from "svelte";
+  import { errorMessage } from "../../lib/errors";
 
   export let contextId: string;
   export let notes: NoteSummary[] = [];
@@ -20,13 +21,23 @@
   let showRenameInput = false;
   let newContextName = "";
   let showDeleteConfirm = false;
+  let busy = false;
+  let operationError = "";
+
+  async function perform(label: string, operation: () => Promise<void>) {
+    if (busy) return;
+    busy = true; operationError = "";
+    try { await operation(); }
+    catch (error) { operationError = `${label}失敗：${errorMessage(error)}`; showDeleteConfirm = false; }
+    finally { busy = false; }
+  }
 
   async function showContextMenu(e: MouseEvent) {
     e.preventDefault();
     menuX = e.clientX;
     menuY = e.clientY;
-    availableContexts = (await contextApi.listAll()).filter(c => c !== contextId);
     menuVisible = true;
+    await perform("載入 context", async () => { availableContexts = (await contextApi.listAll()).filter(c => c !== contextId); });
   }
 
   function closeMenu() { menuVisible = false; showAliasInput = false; showRenameInput = false; }
@@ -36,21 +47,26 @@
       showRenameInput = false;
       return;
     }
-    await contextApi.rename(contextId, newContextName.trim());
-    dispatch("renamed", { oldId: contextId, newId: newContextName.trim() });
-    closeMenu();
-    showRenameInput = false;
+    const source = contextId; const target = newContextName.trim();
+    await perform("重新命名", async () => {
+      await contextApi.rename(source, target);
+      dispatch("changed");
+      closeMenu();
+    });
   }
 
   async function setMatchBy(matchBy: "process" | "title") {
-    await contextApi.setMatchBy(contextId, matchBy);
-    closeMenu();
+    await perform("變更識別方式", async () => {
+      await contextApi.setMatchBy(contextId, matchBy);
+      dispatch("changed"); closeMenu();
+    });
   }
 
   async function setAlias(target: string) {
-    await contextApi.setAlias(contextId, target);
-    dispatch("aliasSet", { from: contextId, to: target });
-    closeMenu();
+    await perform("設定對應", async () => {
+      await contextApi.setAlias(contextId, target);
+      dispatch("changed"); closeMenu();
+    });
   }
 
   function deleteCtx() {
@@ -59,16 +75,20 @@
   }
 
   async function confirmDelete() {
-    await contextApi.delete(contextId);
-    dispatch("deleted", { contextId });
-    showDeleteConfirm = false;
+    await perform("刪除 context", async () => {
+      await contextApi.delete(contextId);
+      dispatch("deleted", { contextId });
+      dispatch("changed"); showDeleteConfirm = false;
+    });
   }
 
   async function addNote() {
-    const note = await notesApi.create(contextId, "New Note");
-    notes = [...notes, note];
-    await notesApi.setOrder(contextId, notes.map((n) => n.id));
-    dispatch("changed");
+    await perform("新增筆記", async () => {
+      const note = await notesApi.create(contextId, "New Note");
+      notes = [...notes, note];
+      await notesApi.setOrder(contextId, notes.map((n) => n.id));
+      dispatch("changed");
+    });
   }
 
   function handleOpened(e: CustomEvent) {
@@ -97,7 +117,7 @@
 <div class="section">
   <div class="section-header" on:contextmenu={showContextMenu}>
     <span class="section-label">{contextId} 筆記</span>
-    <button class="add-btn" on:click|stopPropagation={addNote} title="新增筆記">+</button>
+    <button disabled={busy} class="add-btn" on:click|stopPropagation={addNote} title="新增筆記">+</button>
   </div>
   {#each notes as note (note.id)}
     <NoteItem
@@ -110,6 +130,8 @@
     />
   {/each}
 </div>
+
+{#if operationError && !menuVisible}<p role="alert" class="operation-error">{operationError}</p>{/if}
 
 {#if showDeleteConfirm}
   <ConfirmDialog
@@ -127,39 +149,44 @@
     style="left:{menuX}px;top:{menuY}px"
     on:click|stopPropagation={() => {}}
   >
-    <button on:click={() => setMatchBy("process")}>識別方式：程序名稱</button>
-    <button on:click={() => setMatchBy("title")}>識別方式：視窗標題</button>
+    <button disabled={busy} on:click={() => setMatchBy("process")}>識別方式：程序名稱</button>
+    <button disabled={busy} on:click={() => setMatchBy("title")}>識別方式：視窗標題</button>
     <div class="divider" />
     {#if !showAliasInput}
-      <button on:click={() => showAliasInput = true}>對應到現有 context...</button>
+      <button disabled={busy} on:click={() => showAliasInput = true}>對應到現有 context...</button>
     {:else}
-      <select class="alias-select" bind:value={aliasTarget}>
+      <p class="operation-hint">使用目標 context 的筆記，原筆記仍保留。</p>
+      <select disabled={busy} class="alias-select" bind:value={aliasTarget}>
         <option value="">選擇 context</option>
         {#each availableContexts as ctx}
           <option value={ctx}>{ctx}</option>
         {/each}
       </select>
-      <button on:click={() => aliasTarget && setAlias(aliasTarget)}>確認</button>
+      <button disabled={busy} on:click={() => aliasTarget && setAlias(aliasTarget)}>確認</button>
     {/if}
     <div class="divider" />
     {#if !showRenameInput}
-      <button on:click={() => { showRenameInput = true; newContextName = contextId; }}>重新命名</button>
+      <button disabled={busy} on:click={() => { showRenameInput = true; newContextName = contextId; }}>重新命名</button>
     {:else}
       <input
+        disabled={busy}
         class="alias-select"
         bind:value={newContextName}
         placeholder="新名稱"
         on:keydown={e => e.key === 'Enter' && renameCtx()}
       />
-      <button on:click={renameCtx}>確認</button>
+      <button disabled={busy} on:click={renameCtx}>確認</button>
     {/if}
     <div class="divider" />
-    <button class="danger" on:click={deleteCtx}>刪除此 context</button>
+    <button disabled={busy} class="danger" on:click={deleteCtx}>刪除此 context</button>
+    {#if operationError}<p role="alert" class="operation-error">{operationError}</p>{/if}
   </div>
 {/if}
 
 <style>
   .section { padding: 4px 0; }
+  .operation-error, .operation-hint { margin: 4px 8px; font-size: 12px; overflow-wrap: anywhere; max-width: 280px; }
+  .operation-error { color: var(--danger); }
   .section-header {
     display: flex;
     align-items: center;

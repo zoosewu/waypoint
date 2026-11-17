@@ -14,6 +14,7 @@ pub struct Session {
 }
 
 pub fn load_session(context_id: &str) -> Result<Session, WaypointError> {
+    let _access = super::context_access::read();
     let mut sess = read_raw(&session_path(context_id))?;
     let raw_ctx_n = sess.open_context_notes.len();
     let raw_global_n = sess.open_global_notes.len();
@@ -64,6 +65,7 @@ fn read_raw(path: &std::path::Path) -> Result<Session, WaypointError> {
 
 /// A missing regional snapshot preserves cached/previous context intent.
 pub fn update(context_id: &str, context_notes: Option<Vec<String>>, global_notes: Vec<String>) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     let path = session_path(context_id);
     let lock = super::atomic_file::lock_for(&path);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
@@ -80,6 +82,7 @@ pub fn update(context_id: &str, context_notes: Option<Vec<String>>, global_notes
 /// Permanent closes prune persisted intent even when the list is hidden/absent.
 /// Cache eviction must not call this function.
 pub fn forget_note(context_id: Option<&str>, note_id: &str) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     let paths = if let Some(context) = context_id { vec![session_path(context)] } else {
         let root = crate::storage::paths::data_dir().join("contexts");
         if !root.exists() { return Ok(()); }
@@ -105,6 +108,7 @@ pub fn forget_note(context_id: Option<&str>, note_id: &str) -> Result<(), Waypoi
 }
 
 pub fn clear_session(context_id: &str) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     let path = session_path(context_id);
     let lock = super::atomic_file::lock_for(&path);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;

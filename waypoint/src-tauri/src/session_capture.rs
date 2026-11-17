@@ -32,13 +32,16 @@ pub fn save_visible(app: &AppHandle, requested_context: Option<&str>) -> Result<
     // Quitting an untouched background launch must not erase the previous session.
     // Permanent closes already prune persisted intent in Destroyed.
     if visible.is_empty() { return Ok(()); }
+    let _access = crate::storage::context_access::read();
+    let requested_context = state.resolve_context(requested_context);
+    let active = state.resolve_context(Some(&active)).unwrap();
     let notes = state.open_notes_context.lock().unwrap();
     if !state.active_mode.load(std::sync::atomic::Ordering::SeqCst) { return Ok(()); }
     // Destruction prunes sessions under this same mutex, so a stale visibility query
     // cannot reinsert an already closed note after its persisted intent was removed.
     let (contexts, globals) = partition_visible(&notes, &visible);
     let keys: BTreeSet<String> = if let Some(context) = requested_context {
-        [context.to_string()].into_iter().collect()
+        [context].into_iter().collect()
     } else { contexts.keys().cloned().chain([active]).collect() };
     for key in keys {
         let context_notes = if key == "_global_only_" { Some(Vec::new()) } else { contexts.get(&key).cloned() };

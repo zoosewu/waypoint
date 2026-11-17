@@ -8,9 +8,9 @@ use normalizer::{normalize_process_name, resolve_alias};
 /// Derive the canonical context_id from a FocusedWindowInfo,
 /// applying normalization, per-context matchBy config, and aliases.
 pub fn derive_context_id(info: &FocusedWindowInfo, config: &AppConfig) -> String {
-    let raw = if let Some(ctx_cfg) = config.contexts.get(
-        &normalize_process_name(&info.process_name)
-    ) {
+    let process = normalize_process_name(&info.process_name);
+    let raw = if let Some(ctx_cfg) = config.contexts.get(&process)
+        .or_else(|| config.contexts.get(resolve_alias(&process, &config.context_aliases))) {
         if ctx_cfg.match_by == MatchBy::Title {
             info.window_title.to_lowercase()
         } else {

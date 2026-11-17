@@ -5,19 +5,6 @@ pub fn target_state(states: &[bool]) -> bool {
     states.is_empty() || !states.iter().all(|&s| s)
 }
 
-/// 從 webview URL 解析 contextId 參數
-/// 範例：tauri://localhost/#view=note&noteId=xxx&contextId=steam → Some("steam")
-///        tauri://localhost/#view=note&noteId=xxx&contextId=null  → None
-pub fn parse_context_id_from_url(url: &str) -> Option<String> {
-    let q = url.split("contextId=").nth(1)?;
-    let v = q.split('&').next()?;
-    if v.is_empty() || v == "null" {
-        None
-    } else {
-        Some(v.to_string())
-    }
-}
-
 fn collect_note_labels(app: &AppHandle) -> Vec<String> {
     app.webview_windows()
         .into_iter()
@@ -33,10 +20,14 @@ pub fn cmd_set_passthrough(app: AppHandle, note_label: String, on: bool) -> Resu
         win.set_ignore_cursor_events(on).map_err(|e| e.to_string())?;
         // 持久化：解析 note_id 與 contextId，寫回 settings.json
         if let Some(note_id) = note_label.strip_prefix("note-") {
-            let url_str = win.url().map(|u| u.to_string()).unwrap_or_default();
-            let ctx = parse_context_id_from_url(&url_str);
-            if let Err(error) = crate::storage::notes::update_settings(ctx.as_deref(), note_id,
-                crate::storage::notes::NoteSettingsPatch { passthrough: Some(on), ..Default::default() }) {
+            let saved = {
+                let _access = crate::storage::context_access::read();
+                let context = app.state::<crate::state::AppState>().open_notes_context.lock().unwrap().get(note_id).cloned();
+                context.ok_or_else(|| crate::error::WaypointError::NoteNotFound(note_id.into())).and_then(|context|
+                    crate::storage::notes::update_settings(context.as_deref(), note_id,
+                        crate::storage::notes::NoteSettingsPatch { passthrough: Some(on), ..Default::default() }))
+            };
+            if let Err(error) = saved {
                 let old = *app.state::<crate::state::AppState>().passthrough_state.lock().unwrap().get(&note_label).unwrap_or(&false);
                 let _ = win.set_ignore_cursor_events(old);
                 return Err(error.to_string());
@@ -138,34 +129,20 @@ pub fn cmd_toggle_passthrough_global(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn cmd_mark_note_edited(app: AppHandle, note_id: String) -> Result<(), String> {
+    let _access = crate::storage::context_access::read();
     let state = app.state::<crate::state::AppState>();
-    let active_ctx = state.active_context_id.lock().unwrap().clone();
-    let key = active_ctx.unwrap_or_else(|| "_global_only_".to_string());
+    let context = state.open_notes_context.lock().unwrap().get(&note_id).cloned().ok_or("Note is not open")?;
+    let key = context.unwrap_or_else(|| "_global_only_".to_string());
     state.last_edited_per_context.lock().unwrap().insert(key, note_id);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{target_state, parse_context_id_from_url};
+    use super::target_state;
     #[test] fn mixed_targets_on() { assert_eq!(target_state(&[true, false, true]), true); }
     #[test] fn all_on_targets_off() { assert_eq!(target_state(&[true, true, true]), false); }
     #[test] fn all_off_targets_on() { assert_eq!(target_state(&[false, false]), true); }
     #[test] fn empty_targets_on() { assert_eq!(target_state(&[]), true); }
 
-    #[test]
-    fn parse_context_null_returns_none() {
-        let url = "tauri://localhost/#view=note&noteId=abc&contextId=null";
-        assert_eq!(parse_context_id_from_url(url), None);
-    }
-    #[test]
-    fn parse_context_value_returns_some() {
-        let url = "tauri://localhost/#view=note&noteId=abc&contextId=steam&extra=x";
-        assert_eq!(parse_context_id_from_url(url), Some("steam".to_string()));
-    }
-    #[test]
-    fn parse_context_missing_returns_none() {
-        let url = "tauri://localhost/#view=note&noteId=abc";
-        assert_eq!(parse_context_id_from_url(url), None);
-    }
 }

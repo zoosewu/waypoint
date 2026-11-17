@@ -142,6 +142,7 @@ pub fn run() {
                     let eviction = state.window_cache.lock().unwrap().closed(note_id);
                     state.passthrough_state.lock().unwrap().remove(&label);
                     let context_id = {
+                        let _access = storage::context_access::read();
                         let state = app.state::<crate::state::AppState>();
                         let mut notes = state.open_notes_context.lock().unwrap();
                         let reference = notes.remove(note_id);

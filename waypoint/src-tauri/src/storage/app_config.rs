@@ -2,6 +2,11 @@ use crate::error::WaypointError;
 use crate::storage::paths::app_config_path;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static REVISION: AtomicU64 = AtomicU64::new(0);
+pub fn revision() -> u64 { REVISION.load(Ordering::SeqCst) }
+pub fn invalidate_cache() { REVISION.fetch_add(1, Ordering::SeqCst); }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +97,7 @@ pub fn update_with_rollback<R, F: FnOnce()>(change: impl FnOnce(&mut AppConfig) 
         let commit = serde_json::to_vec_pretty(&config).map_err(WaypointError::from)
             .and_then(|content| super::atomic_file::write(&path, &content).map_err(WaypointError::from));
         if let Err(error) = commit { rollback(); return Err(error); }
+        invalidate_cache();
     }
     Ok(result)
 }

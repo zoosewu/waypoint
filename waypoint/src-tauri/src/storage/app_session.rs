@@ -31,6 +31,7 @@ fn app_session_path() -> PathBuf {
 }
 
 pub fn save(session: &AppSession) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     let path = app_session_path();
     let lock = super::atomic_file::lock_for(&path);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
@@ -40,6 +41,7 @@ pub fn save(session: &AppSession) -> Result<(), WaypointError> {
 
 /// 讀取並刪檔：只在啟動後恢復一次，避免使用者下次正常啟動時又被恢復。
 pub fn take() -> Option<AppSession> {
+    let _access = super::context_access::read();
     let path = app_session_path();
     let lock = super::atomic_file::lock_for(&path);
     let _guard = lock.lock().ok()?;

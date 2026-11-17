@@ -9,10 +9,13 @@ pub fn normalize_process_name(raw: &str) -> String {
 
 /// Resolve a normalized context id through the alias map.
 pub fn resolve_alias<'a>(context_id: &'a str, aliases: &'a HashMap<String, String>) -> &'a str {
-    aliases
-        .get(context_id)
-        .map(|s| s.as_str())
-        .unwrap_or(context_id)
+    let mut visited = std::collections::HashSet::new();
+    let mut current = context_id;
+    while let Some(next) = aliases.get(current) {
+        if !visited.insert(current) { return context_id; } // Invalid legacy files cannot loop forever.
+        current = next;
+    }
+    current
 }
 
 #[cfg(test)]
@@ -47,5 +50,14 @@ mod tests {
     fn resolve_alias_passthrough_when_no_match() {
         let aliases = HashMap::new();
         assert_eq!(resolve_alias("steam", &aliases), "steam");
+    }
+
+    #[test]
+    fn resolves_chains_and_bounds_invalid_legacy_cycles() {
+        let mut aliases = HashMap::from([("a".into(), "b".into()), ("b".into(), "c".into())]);
+        assert_eq!(resolve_alias("a", &aliases), "c");
+        aliases.insert("c".into(), "a".into());
+        assert_eq!(resolve_alias("a", &aliases), "a");
+        assert_eq!(resolve_alias("b", &aliases), "b");
     }
 }

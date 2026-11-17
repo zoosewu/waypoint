@@ -23,6 +23,76 @@ async function freePort() {
   return port;
 }
 
+async function verifyContextRename(page, context, data, globalId) {
+  const oldId = 'native-rename-old';
+  const newId = '工作 & Notes';
+  const regional = await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('create_note', { contextId, title: 'Live context note' }), oldId);
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('set_context_alias', { fromContext: 'native-incoming', toContext: 'native-rename-old' }));
+  await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), regional);
+  await expect.poll(() => context.pages().some(candidate => candidate.url().includes(regional.id))).toBe(true);
+  const regionalPage = context.pages().find(candidate => candidate.url().includes(regional.id));
+  await expect(regionalPage.locator('.tiptap-editor')).toBeVisible();
+  await regionalPage.waitForTimeout(500);
+  const source = path.join(data, 'contexts', oldId);
+  const target = path.join(data, 'contexts', newId);
+  await writeFile(path.join(source, 'session.json'), JSON.stringify({ openContextNotes: [regional.id], openGlobalNotes: [globalId], futureSession: true }));
+  await writeFile(path.join(source, '_order.json'), JSON.stringify([regional.id]));
+  const restartPath = path.join(data, 'app_session.json');
+  await writeFile(restartPath, JSON.stringify({ openNotes: [{ noteId: regional.id, contextId: oldId, futureNote: true }, { noteId: globalId, contextId: null }], listOpen: false, futureSnapshot: true }));
+  await regionalPage.evaluate(() => {
+    window.__editorBeforeContextRename = window.__waypointTiptapEditor;
+    window.__waypointTiptapEditor.commands.insertContent(' pending before context rename');
+  });
+  await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('rename_context', args), { oldId, newId });
+  expect(regionalPage.isClosed()).toBe(false);
+  expect(await regionalPage.evaluate(() => window.__editorBeforeContextRename === window.__waypointTiptapEditor)).toBe(true);
+  await regionalPage.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' input after context rename'));
+  const oldRead = await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('read_note', { contextId: note.contextId, noteId: note.id }), regional);
+  expect(oldRead.contextId).toBe(newId);
+  await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('save_note_settings', { contextId: note.contextId, noteId: note.id, settings: { fontSize: 18 } }), regional);
+  await regionalPage.locator('.slider').evaluate(element => { element.value = '70'; element.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_set_passthrough', { noteLabel: `note-${noteId}`, on: true }), regional.id);
+  await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_set_passthrough', { noteLabel: `note-${noteId}`, on: false }), regional.id);
+  await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_set_window_position', { label: `note-${noteId}`, x: 240, y: 160 }), regional.id);
+  await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('set_note_order', { contextId: note.contextId, order: [note.id] }), regional);
+  await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('save_session', { contextId, sess: { openContextNotes: [], openGlobalNotes: [] } }), oldId);
+  const configPath = path.join(data, 'app.json');
+  const config = JSON.parse(await readFile(configPath, 'utf8'));
+  expect(config.contextAliases).toMatchObject({ [oldId]: newId, 'native-incoming': newId });
+  expect(config.contexts[newId]).toMatchObject({ matchBy: 'process', futureContext: 'kept' });
+  expect(config.contexts[oldId]).toBeUndefined();
+  expect(JSON.parse(await readFile(restartPath, 'utf8'))).toMatchObject({ openNotes: [{ noteId: regional.id, contextId: newId, futureNote: true }, { noteId: globalId, contextId: null }], futureSnapshot: true });
+  expect(JSON.parse(await readFile(path.join(target, 'session.json'), 'utf8'))).toMatchObject({ openContextNotes: [regional.id], futureSession: true });
+  expect(JSON.parse(await readFile(path.join(target, '_order.json'), 'utf8'))).toEqual([regional.id]);
+  await expect(readFile(path.join(source, 'session.json'), 'utf8')).rejects.toThrow();
+  const beforeConfig = await readFile(configPath, 'utf8');
+  const beforeRestart = await readFile(restartPath, 'utf8');
+  await chmod(configPath, 0o444);
+  const rejected = await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('rename_context', args).then(() => false, () => true), { oldId: newId, newId: 'native-rollback-target' });
+  await chmod(configPath, 0o666);
+  expect(rejected).toBe(true);
+  expect(await readFile(configPath, 'utf8')).toBe(beforeConfig);
+  expect(await readFile(restartPath, 'utf8')).toBe(beforeRestart);
+  await expect(regionalPage.locator('.title-input')).toBeEnabled();
+  await regionalPage.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' after failed rename'));
+  await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_close_note_window', { noteId }), regional.id);
+  await expect.poll(() => regionalPage.isClosed()).toBe(true);
+  const content = await readFile(path.join(target, regional.id, 'content.md'), 'utf8');
+  expect(content).toContain('pending before context rename');
+  expect(content).toContain('input after context rename');
+  expect(content).toContain('after failed rename');
+  expect(JSON.parse(await readFile(path.join(target, regional.id, 'settings.json'), 'utf8'))).toMatchObject({ fontSize: 18, opacity: 0.7, passthrough: false });
+  await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.noteId, contextId: note.contextId }), { noteId: regional.id, contextId: newId });
+  await expect.poll(() => context.pages().some(candidate => candidate.url().includes(regional.id))).toBe(true);
+  const reopened = context.pages().find(candidate => candidate.url().includes(regional.id));
+  await expect(reopened.locator('.tiptap-editor')).toContainText('input after context rename');
+  await reopened.waitForTimeout(500);
+  await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_close_note_window', { noteId }), regional.id);
+  await expect.poll(() => reopened.isClosed()).toBe(true);
+  await expect(page.locator('.title-input')).toHaveValue('Original');
+  console.log('PASS: live context rename preserves editor, pending text, metadata, stale IPC, native settings, rollback, and encoded-name reopen');
+}
+
 async function runCase(mode) {
   const failFirst = mode === 'content-retry' || mode === 'settings-retry';
   const settingsFailure = mode === 'settings-retry';
@@ -39,7 +109,7 @@ async function runCase(mode) {
   const appConfigPath = path.join(data, 'app.json');
   await writeFile(appConfigPath, JSON.stringify({
     hotkey: 'Ctrl+Shift+Space', passthroughHotkey: 'Ctrl+Shift+Q', futureApp: true,
-    contexts: { 'native-unused': { matchBy: 'process', futureContext: 42 } },
+    contexts: { 'native-unused': { matchBy: 'process', futureContext: 42 }, 'native-rename-old': { matchBy: 'process', futureContext: 'kept' } },
   }));
   const sessionDir = path.join(data, 'contexts', 'native-session');
   const sessionPath = path.join(sessionDir, 'session.json');
@@ -195,6 +265,7 @@ async function runCase(mode) {
       await expect(page.locator('.title-input')).toBeEnabled();
       console.log('PASS: suspension discovers native regional windows, flushes pending edits, and preserves incomplete restore intent');
     }
+    if (mode === 'context-rename') await verifyContextRename(page, context, data, id);
     const blockedPath = path.join(noteDir, settingsFailure ? 'settings.json.tmp' : 'content.md');
     if (failFirst) {
       if (settingsFailure) await mkdir(blockedPath);
@@ -275,10 +346,7 @@ async function runCase(mode) {
 }
 
 console.log(`Isolated test artifacts: ${artifacts}`);
-await runCase('success');
-await runCase('content-retry');
-await runCase('settings-retry');
-await runCase('session');
-await runCase('rename-copy');
-await runCase('load-retry');
-await runCase('suspend-source');
+const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename'];
+const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
+if (selectedCase && !cases.includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
+for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);

@@ -7,20 +7,23 @@ use std::time::SystemTime;
 pub struct ConfigCache {
     fingerprint: Option<(PathBuf, SystemTime, u64)>,
     config: AppConfig,
+    revision: u64,
 }
 
 impl ConfigCache {
     pub fn get(&mut self, path: &Path) -> &AppConfig {
+        let revision = super::app_config::revision();
         match std::fs::metadata(path) {
             Ok(meta) => {
                 let fingerprint = meta.modified().ok().map(|time| (path.to_owned(), time, meta.len()));
-                if fingerprint.is_none() || fingerprint != self.fingerprint {
+                if fingerprint.is_none() || fingerprint != self.fingerprint || revision != self.revision {
                     // A partially written/invalid file must not replace a working configuration.
                     if let Ok(config) = std::fs::read_to_string(path)
                         .and_then(|text| serde_json::from_str(&text).map_err(std::io::Error::other))
                     {
                         self.config = config;
                         self.fingerprint = fingerprint;
+                        self.revision = revision;
                     }
                 }
             }
@@ -55,5 +58,22 @@ mod tests {
         assert_eq!(cache.get(&path).hotkey, "Ctrl+Alt+Z");
         std::fs::remove_file(&path).unwrap();
         assert_eq!(cache.get(&path).hotkey, "Ctrl+Shift+Space");
+    }
+
+    #[test]
+    fn in_process_config_updates_reload_even_when_metadata_is_unchanged() {
+        let _lock = crate::storage::test_utils::HOME_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("HOME", dir.path());
+        super::super::app_config::update(|config| { config.hotkey = "Ctrl+Shift+Space".into(); config.extra.insert("keep".into(), true.into()); Ok(()) }).unwrap();
+        let path = super::super::paths::app_config_path();
+        let mut cache = ConfigCache::default();
+        assert_eq!(cache.get(&path).hotkey, "Ctrl+Shift+Space");
+        let meta = std::fs::metadata(&path).unwrap();
+        super::super::app_config::update(|config| { config.hotkey = "Ctrl+Shift+Pause".into(); Ok(()) }).unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap().set_times(std::fs::FileTimes::new().set_modified(meta.modified().unwrap())).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), meta.len());
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), meta.modified().unwrap());
+        assert_eq!(cache.get(&path).hotkey, "Ctrl+Shift+Pause");
     }
 }

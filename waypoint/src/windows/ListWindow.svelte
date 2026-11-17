@@ -55,6 +55,8 @@
         }),
         subscribe("waypoint://list-shown", () => controller.shown()),
         subscribe("waypoint://collapsed", () => controller.pause()),
+        subscribe<{ oldId: string; newId: string; redirects?: Record<string, string>; revision?: number }>("waypoint://context-renamed", payload => controller.renamed(payload.oldId, payload.newId, payload.redirects, payload.revision)),
+        subscribe("waypoint://context-config-changed", () => controller.request({ reload: true })),
         subscribe<{ noteId: string; contextId: string | null; title: string }>("waypoint://note-title-changed", payload => controller.titleChanged(payload)),
         subscribe<{ noteId: string; contextId: string | null }>("waypoint://note-deleted", payload => {
           controller.closed(payload.noteId);

@@ -9,6 +9,9 @@ pub struct WindowCache {
 impl WindowCache {
     pub fn forget(&mut self, id: &str) { self.hidden.retain(|(note, _)| note != id); }
     pub fn is_hidden(&self, id: &str) -> bool { self.hidden.iter().any(|(note, _)| note == id) }
+    pub fn rename_context(&mut self, old: &str, new: &str) {
+        for (_, context) in &mut self.hidden { if context == old { *context = new.into(); } }
+    }
 
     pub fn suspend(&mut self, id: String, context: String) -> Vec<String> {
         self.forget(&id);

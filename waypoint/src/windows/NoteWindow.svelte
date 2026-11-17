@@ -55,6 +55,8 @@
   let transparentIncludesText = true;
   let unlistenPassthrough: UnlistenFn | null = null;
   let unlistenFlush: UnlistenFn | null = null;
+  let unlistenContextRenamed: UnlistenFn | null = null;
+  let renameRevision = 0;
   let unlistenCloseFailed: UnlistenFn | null = null;
   let isClosing = false;
 
@@ -83,6 +85,7 @@
       title = parsed.title || loaded.title || "";
       body = parsed.body;
       lastEmittedTitle = title;
+      contextId = loaded.contextId;
       note = loaded;
       loadError = "";
     } catch (error) {
@@ -96,6 +99,15 @@
     // 同步加上 class（不等 await），避免閃爍
     document.body.classList.add('note-view');
     await loadNote();
+    unlistenContextRenamed = await listen<{ oldId: string; newId: string; redirects?: Record<string, string>; revision?: number }>("waypoint://context-renamed", ({ payload }) => {
+      if (payload.revision !== undefined && payload.revision <= renameRevision) return;
+      if (payload.revision !== undefined) renameRevision = payload.revision;
+      const target = contextId === null ? null : payload.redirects?.[contextId] ?? (contextId === payload.oldId ? payload.newId : contextId);
+      if (target !== contextId) {
+        contextId = target;
+        if (note) note = { ...note, contextId };
+      }
+    }).catch(() => null);
     transparentIncludesText = await configApi.getTransparentIncludesText().catch(() => true);
     unlistenConfigChanged = await listen("waypoint://config-changed", async () => {
       transparentIncludesText = await configApi.getTransparentIncludesText().catch(() => true);
@@ -207,6 +219,7 @@
     unlistenConfigChanged?.();
     unlistenPassthrough?.();
     unlistenFlush?.();
+    unlistenContextRenamed?.();
     unlistenCloseFailed?.();
     unlistenDeleted?.();
     unlistenMove?.();

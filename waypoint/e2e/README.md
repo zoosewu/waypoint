@@ -38,6 +38,8 @@ WebView2 導頁失敗。tauri-driver 走 WebDriver 協議，無此問題。
 
 第七個情境開啟區域筆記並輸入待存文字，再以空的前端筆記陣列要求暫藏，確認 Rust 仍依來源 context 找到實際視窗、保存內容與 session；接著驗證部分還原時暫藏不會縮減既有開啟意圖。也測試區域筆記的改名、關閉、關閉失敗及重試不會更動或鎖住全域筆記。正常情境測試過期 context 不建立視窗，收起情境確認延遲的全域還原要求不會重新顯示筆記。
 
+第八個情境在區域筆記仍有待存文字時重新命名 context，確認同一個編輯器仍存在、前後輸入保留、舊 context IPC 轉送至新位置、別名與設定／session／排序／重啟快照同步。也驗證原生穿透及位置保存、唯讀 app.json 造成的回復、以及含中文與 `&` 的名稱可關閉後重新開啟。
+
 ```powershell
 # 在 waypoint 目錄，先建置正式前端與使用內嵌資源的 debug binary
 npm run build
@@ -46,6 +48,8 @@ cargo build --locked --offline --features tauri/custom-protocol --bin waypoint
 cd ..
 npm run test:native-close
 ```
+
+預設執行全部八個情境。可設定 `WAYPOINT_NATIVE_CASE=context-rename` 只重跑 context 改名；其他有效值為 `success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`。無效值直接回報錯誤，避免因拼字錯誤而沒有執行測試。
 
 可用 `WAYPOINT_BINARY` 指定另一份測試 binary。測試啟動獨立的資料目錄及 WebView2 profile，只向該次啟動的 PID 傳送原生關窗訊息，並在結束時清理自己的程序。資料與 log 留在 repository 的 `.tools/native-close-*`，方便失敗分析。測試會暫時開啟本機 CDP 連接埠，僅供此隔離測試使用。這項測試驗證原生關窗事件，不等同於所有平台的鍵盤 Alt+F4／視窗管理員行為已驗證。
 

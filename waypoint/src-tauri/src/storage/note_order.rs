@@ -18,6 +18,7 @@ fn order_path(context_id: Option<&str>) -> PathBuf {
 }
 
 pub fn load(context_id: Option<&str>) -> Vec<String> {
+    let _access = super::context_access::read();
     let p = order_path(context_id);
     if !p.exists() { return vec![]; }
     std::fs::read_to_string(&p)
@@ -27,6 +28,7 @@ pub fn load(context_id: Option<&str>) -> Vec<String> {
 }
 
 pub fn save(context_id: Option<&str>, order: &[String]) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     let p = order_path(context_id);
     let lock = super::atomic_file::lock_for(&p);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
@@ -35,6 +37,7 @@ pub fn save(context_id: Option<&str>, order: &[String]) -> Result<(), WaypointEr
 }
 
 fn update(context_id: Option<&str>, change: impl FnOnce(&mut Vec<String>)) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     let path = order_path(context_id);
     let lock = super::atomic_file::lock_for(&path);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;

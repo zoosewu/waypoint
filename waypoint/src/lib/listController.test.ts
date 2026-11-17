@@ -25,6 +25,34 @@ function setup() {
 }
 
 describe("list coordination", () => {
+  it("out-of-order rename notifications apply the newest complete redirect map", async () => {
+    const { api, controller, setActive, snapshots } = setup();
+    await controller.request({ restore: true });
+    api.suspend.mockClear(); api.restore.mockClear();
+    api.list.mockImplementation(async context => [{ id: "a", contextId: context, title: "Original" }]);
+    setActive("c");
+    await controller.renamed("b", "c", { a: "c", b: "c" }, 2);
+    await controller.renamed("a", "b", { a: "b" }, 1);
+    controller.titleChanged({ noteId: "a", contextId: "a", title: "Latest" });
+    expect(snapshots.at(-1)?.contextId).toBe("c");
+    expect(snapshots.at(-1)?.notes[0].title).toBe("Latest");
+    expect(api.suspend).not.toHaveBeenCalled();
+    expect(api.restore).not.toHaveBeenCalled();
+  });
+  it("context renames keep open windows and translate delayed title events", async () => {
+    const { api, controller, setActive, snapshots } = setup();
+    await controller.request({ restore: true });
+    api.restore.mockClear(); api.suspend.mockClear();
+    api.list.mockImplementation(async context => [{ id: context ? "a" : "global", contextId: context, title: "Original" }]);
+    setActive("renamed");
+    await controller.renamed("a", "renamed");
+    expect(snapshots.at(-1)?.contextId).toBe("renamed");
+    expect(snapshots.at(-1)?.openNotes).toEqual(["local-a"]);
+    expect(api.restore).not.toHaveBeenCalled();
+    expect(api.suspend).not.toHaveBeenCalled();
+    controller.titleChanged({ noteId: "a", contextId: "a", title: "Latest" });
+    expect(snapshots.at(-1)?.notes[0]).toEqual({ id: "a", contextId: "renamed", title: "Latest" });
+  });
   it("coalesces startup requests and never suspends/restores for duplicate foreground events", async () => {
     const { api, controller, setActive } = setup();
     await Promise.all([controller.request({ restore: true }), controller.request(), controller.request()]);

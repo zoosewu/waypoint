@@ -55,6 +55,7 @@ fn read_settings_file(dir: &Path) -> Result<NoteSettings, WaypointError> {
 
 /// Serialize the read/merge/write transaction, without loading the note body.
 pub fn update_settings(context_id: Option<&str>, note_id: &str, patch: NoteSettingsPatch) -> Result<NoteSettings, WaypointError> {
+    let _access = super::context_access::read();
     if patch.font_size == Some(0)
         || patch.opacity.is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
         || patch.window_bounds.as_ref().is_some_and(|bounds| bounds.width == 0 || bounds.height == 0) {
@@ -129,6 +130,7 @@ fn read_title(mut reader: impl BufRead) -> std::io::Result<String> {
 }
 
 pub fn list_note_summaries(context_id: Option<&str>) -> Result<Vec<NoteSummary>, WaypointError> {
+    let _access = super::context_access::read();
     let dir = match context_id { Some(ctx) => context_dir(ctx), None => global_dir() };
     if !dir.exists() { return Ok(vec![]); }
     let mut summaries = vec![];
@@ -147,10 +149,12 @@ pub fn list_note_summaries(context_id: Option<&str>) -> Result<Vec<NoteSummary>,
 }
 
 pub fn note_exists(context_id: Option<&str>, note_id: &str) -> bool {
+    let _access = super::context_access::read();
     note_dir(context_id, note_id).exists()
 }
 
 pub fn create_note(context_id: Option<&str>, title: &str) -> Result<Note, WaypointError> {
+    let _access = super::context_access::read();
     let id = Uuid::new_v4().to_string();
     let note = Note {
         id: id.clone(),
@@ -168,6 +172,7 @@ pub fn create_note(context_id: Option<&str>, title: &str) -> Result<Note, Waypoi
 }
 
 pub fn read_note(context_id: Option<&str>, note_id: &str) -> Result<Note, WaypointError> {
+    let _access = super::context_access::read();
     let dir = note_dir(context_id, note_id);
     if !dir.exists() {
         return Err(WaypointError::NoteNotFound(note_id.to_string()));
@@ -186,12 +191,14 @@ pub fn read_note(context_id: Option<&str>, note_id: &str) -> Result<Note, Waypoi
 
 /// Native window creation needs bounds, without a second read of the Markdown body.
 pub fn read_settings(context_id: Option<&str>, note_id: &str) -> Result<NoteSettings, WaypointError> {
+    let _access = super::context_access::read();
     let dir = note_dir(context_id, note_id);
     if !dir.is_dir() { return Err(WaypointError::NoteNotFound(note_id.to_string())); }
     read_settings_file(&dir)
 }
 
 pub fn save_content(context_id: Option<&str>, note_id: &str, content: &str) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     let dir = note_dir(context_id, note_id);
     let lock = note_lock(&dir);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
@@ -235,6 +242,7 @@ fn write_settings_file(dir: &Path, settings: &NoteSettings) -> Result<(), Waypoi
 }
 
 pub fn delete_note(context_id: Option<&str>, note_id: &str) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     let dir = note_dir(context_id, note_id);
     let lock = note_lock(&dir);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
@@ -246,6 +254,7 @@ pub fn delete_note(context_id: Option<&str>, note_id: &str) -> Result<(), Waypoi
 }
 
 pub fn list_notes(context_id: Option<&str>) -> Result<Vec<Note>, WaypointError> {
+    let _access = super::context_access::read();
     let dir = match context_id {
         Some(ctx) => context_dir(ctx),
         None => global_dir(),
@@ -273,6 +282,7 @@ pub fn list_notes(context_id: Option<&str>) -> Result<Vec<Note>, WaypointError> 
 
 /// 重新命名：將 content 首行的 "# title" 換成新的標題（無則插入）。
 pub fn rename_note(context_id: Option<&str>, note_id: &str, new_title: &str) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     validate_title(new_title)?;
     let dir = note_dir(context_id, note_id);
     let lock = note_lock(&dir);
@@ -305,6 +315,7 @@ pub fn rename_note(context_id: Option<&str>, note_id: &str, new_title: &str) -> 
 /// 複製筆記到指定 context（含 global）。產生新 UUID；content / settings 一起複製。
 /// 會把新 id 附加到目標 context 的 order 尾端。
 pub fn duplicate_note(src_context_id: Option<&str>, src_note_id: &str, dst_context_id: Option<&str>) -> Result<Note, WaypointError> {
+    let _access = super::context_access::read();
     let src_dir = note_dir(src_context_id, src_note_id);
     let mut source = {
         let lock = note_lock(&src_dir);
@@ -338,6 +349,7 @@ pub fn duplicate_note(src_context_id: Option<&str>, src_note_id: &str, dst_conte
 
 /// 把筆記搬到另一個 context（保留 UUID）。會同步更新 order：從來源移除，加到目標尾端。
 pub fn move_note(src_context_id: Option<&str>, note_id: &str, dst_context_id: Option<&str>) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     if src_context_id == dst_context_id {
         return Ok(()); // noop
     }

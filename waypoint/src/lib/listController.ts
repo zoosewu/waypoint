@@ -36,6 +36,8 @@ export function createListController(api: Dependencies) {
   let running: Promise<void> | undefined;
   const closed = new Set<string>();
   const titles = new Map<string, { contextId: Context; title: string }>();
+  const renamed = new Map<string, string>();
+  let renameRevision = 0;
   const key = (context: Context) => context ?? "_global_only_";
   const publish = () => { if (!disposed && !paused) api.publish({ ...snapshot }); };
 
@@ -160,7 +162,26 @@ export function createListController(api: Dependencies) {
       revision++;
       pending = false;
     },
+    renamed(oldId: string, newId: string, redirects?: Record<string, string>, revision?: number) {
+      if (revision !== undefined && revision <= renameRevision) return Promise.resolve();
+      if (revision !== undefined) renameRevision = revision;
+      if (redirects) {
+        renamed.clear();
+        for (const [id, target] of Object.entries(redirects)) renamed.set(id, target);
+      } else {
+        for (const [id, target] of renamed) { if (target === oldId) renamed.set(id, newId); }
+        renamed.delete(newId); renamed.set(oldId, newId);
+      }
+      snapshot = {
+        ...snapshot,
+        contextId: snapshot.contextId === null ? null : renamed.get(snapshot.contextId) ?? snapshot.contextId,
+        notes: snapshot.notes.map(note => note.contextId && renamed.has(note.contextId) ? { ...note, contextId: renamed.get(note.contextId)! } : note),
+      };
+      publish();
+      return request({ reload: true });
+    },
     titleChanged(note: { noteId: string; contextId: Context; title: string }) {
+      if (note.contextId !== null) note = { ...note, contextId: renamed.get(note.contextId) ?? note.contextId };
       titles.set(note.noteId, note);
       const update = (items: NoteSummary[]) => items.map(item => item.id === note.noteId && item.contextId === note.contextId ? { ...item, title: note.title } : item);
       snapshot = { ...snapshot, globals: update(snapshot.globals), notes: update(snapshot.notes) };

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function mockNote(page: Page, failRead = false) {
-  await page.addInitScript((failRead: boolean) => {
+async function mockNote(page: Page, failRead = false, contextId: string | null = null) {
+  await page.addInitScript(({ failRead, contextId }) => {
     const state = (window as any).__saveTest = {
       writes: [] as string[], closed: false, hold: false, fail: false,
       release: null as (() => void) | null,
@@ -13,6 +13,7 @@ async function mockNote(page: Page, failRead = false) {
       },
       acks: [] as { requestId: string; error: string | null }[],
       settingsWrites: [] as any[],
+      writeContexts: [] as (string | null)[],
       failSettings: false, failRead,
       storedSettings: { fontSize: 14, opacity: 1, passthrough: false, windowBounds: null } as any,
     };
@@ -32,10 +33,11 @@ async function mockNote(page: Page, failRead = false) {
         if (cmd === "plugin:window|scale_factor") return 2;
         if (cmd === "read_note" && state.failRead) throw { Io: "settings JSON is invalid" };
         if (cmd === "read_note") return {
-          id: "x", contextId: null, title: "Original", content: "# Original\nbody",
+          id: "x", contextId, title: "Original", content: "# Original\nbody",
           settings: { fontSize: 14, opacity: 1, hotkey: null, windowBounds: null, passthrough: false },
         };
         if (cmd === "save_content") {
+          state.writeContexts.push(args.contextId);
           state.writes.push(args.content);
           if (state.fail) throw new Error("disk full");
           if (state.hold) {
@@ -55,8 +57,8 @@ async function mockNote(page: Page, failRead = false) {
       transformCallback: (fn: (event: any) => unknown) => { const id = ++state.nextId; state.callbacks[id] = fn; return id; },
       unregisterCallback: () => {}, convertFileSrc: (s: string) => s,
     };
-  }, failRead);
-  await page.goto("/#view=note&noteId=x");
+  }, { failRead, contextId });
+  await page.goto(`/#view=note&noteId=x${contextId ? `&contextId=${encodeURIComponent(contextId)}` : ""}`);
   if (failRead) await expect(page.getByRole("alert")).toContainText("settings JSON is invalid");
   else await expect(page.locator(".tiptap-editor")).toBeVisible();
   // Allow the initial editor transaction to settle before exercising writes.
@@ -71,6 +73,27 @@ test("failed note reads show an error and can reload after the file is repaired"
   await expect(page.locator(".tiptap-editor")).toBeVisible();
   await expect(page.locator(".title-input")).toHaveValue("Original");
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("context rename keeps the editor instance and saves pending edits into the new context", async ({ page }) => {
+  await mockNote(page, false, "old");
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    state.writeContexts = [];
+    (window as any).__editorBeforeRename = (window as any).__waypointTiptapEditor;
+    (window as any).__waypointTiptapEditor.commands.insertContent(" pending before context rename");
+    await state.callbacks[state.listeners["waypoint://context-renamed"]]({ payload: { oldId: "middle", newId: "工作 & Notes", redirects: { old: "工作 & Notes", middle: "工作 & Notes" }, revision: 2 } });
+    await state.callbacks[state.listeners["waypoint://context-renamed"]]({ payload: { oldId: "old", newId: "middle", redirects: { old: "middle" }, revision: 1 } });
+  });
+  await page.locator(".title-input").fill("After rename");
+  await page.getByTitle("儲存並關閉", { exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__saveTest.closed)).toBe(true);
+  expect(await page.evaluate(() => (window as any).__waypointTiptapEditor === (window as any).__editorBeforeRename)).toBe(true);
+  const writes = await page.evaluate(() => ({ contexts: (window as any).__saveTest.writeContexts, latest: (window as any).__saveTest.writes.at(-1) }));
+  expect(writes.contexts.length).toBeGreaterThan(0);
+  expect(writes.contexts.every((context: string) => context === "工作 & Notes")).toBe(true);
+  expect(writes.latest).toContain("pending before context rename");
+  expect(writes.latest).toContain("# After rename");
 });
 
 test("another note's targeted close, rename and close failure do not affect this editor", async ({ page }) => {

@@ -125,6 +125,7 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
             ));
             last_logged_proc = Some(info.process_name.clone());
         }
+        let access = crate::storage::context_access::read();
         let config = config_cache.get(&crate::storage::paths::app_config_path());
         let ctx_id = derive_context_id(&info, config);
         if ctx_id.is_empty() {
@@ -138,14 +139,15 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
         let mode_active = state.active_mode.load(std::sync::atomic::Ordering::SeqCst);
         let changed = {
             let mut active = state.active_context_id.lock().unwrap();
+            *state.active_window_info.lock().unwrap() = Some(info.clone());
             if active.as_deref() == Some(&ctx_id) {
                 false
             } else {
                 *active = Some(ctx_id.clone());
-                *state.active_window_info.lock().unwrap() = Some(info.clone());
                 true
             }
         };
+        drop(access);
         if changed && mode_active {
             crate::write_log_line(&format!(
                 "active-context-changed: emit ctx_id={ctx_id}"

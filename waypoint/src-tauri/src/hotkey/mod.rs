@@ -286,13 +286,14 @@ pub fn open_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>
 fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, focus: bool) -> tauri::Result<()> {
     let label = format!("note-{}", note_id);
     // 記錄 noteId→contextId，給 on_window_event 在 close-requested 時用
-    if let Ok(mut map) = app
-        .state::<crate::state::AppState>()
-        .open_notes_context
-        .lock()
-    {
-        map.insert(note_id.to_string(), context_id.map(|s| s.to_string()));
-    }
+    let context = {
+        let _access = crate::storage::context_access::read();
+        let context = crate::commands::notes::resolve_context(app, context_id)
+            .map_err(|error| tauri::Error::Io(std::io::Error::other(error.to_string())))?;
+        app.state::<AppState>().open_notes_context.lock().unwrap().insert(note_id.to_string(), context.clone());
+        context
+    };
+    let context_id = context.as_deref();
     if let Some(win) = app.get_webview_window(&label) {
         let state = app.state::<AppState>();
         if state.window_cache.lock().unwrap().is_hidden(note_id) {
@@ -310,8 +311,10 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
         crate::taskbar::refresh_taskbar_visibility(app);
         return Ok(());
     }
-    let ctx_param = context_id.map(|c| format!("&contextId={}", c)).unwrap_or_default();
-    let url = format!("/#view=note&noteId={}{}", note_id, ctx_param);
+    let mut route = tauri::Url::parse("https://waypoint.invalid/").unwrap();
+    route.query_pairs_mut().append_pair("view", "note").append_pair("noteId", note_id);
+    if let Some(context) = context_id { route.query_pairs_mut().append_pair("contextId", context); }
+    let url = format!("/#{}", route.query().unwrap());
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title("Waypoint Note")
         .inner_size(420.0, 600.0)
@@ -328,7 +331,12 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
         .background_color(Color(0, 0, 0, 0));
 
     // 套用 settings.window_bounds（item 7：每次 move/resize 即時記憶）
-    if let Ok(settings) = crate::storage::notes::read_settings(context_id, note_id) {
+    let settings = {
+        let _access = crate::storage::context_access::read();
+        let context = app.state::<AppState>().resolve_context(context_id);
+        crate::storage::notes::read_settings(context.as_deref(), note_id)
+    };
+    if let Ok(settings) = settings {
         if let Some(b) = settings.window_bounds {
             builder = builder
                 .position(b.x as f64, b.y as f64)
@@ -357,8 +365,13 @@ pub async fn cmd_open_note_window(app: AppHandle, note_id: String, context_id: O
 #[tauri::command]
 pub async fn cmd_restore_note_window(app: AppHandle, note_id: String, context_id: Option<String>) -> Result<bool, String> {
     let state = app.state::<AppState>();
-    let allowed = || can_restore_note(state.active_mode.load(Ordering::SeqCst), state.active_context_id.lock().unwrap().as_deref(), context_id.as_deref());
-    if !allowed() || !crate::storage::notes::note_exists(context_id.as_deref(), &note_id) { return Ok(false); }
+    let allowed = || {
+        let _access = crate::storage::context_access::read();
+        let context = state.resolve_context(context_id.as_deref());
+        can_restore_note(state.active_mode.load(Ordering::SeqCst), state.active_context_id.lock().unwrap().as_deref(), context.as_deref())
+            && crate::storage::notes::note_exists(context.as_deref(), &note_id)
+    };
+    if !allowed() { return Ok(false); }
     build_note_window(&app, &note_id, context_id.as_deref(), false).map_err(|error| error.to_string())?;
     // The detector or a collapse can change state while native creation is in progress.
     if !allowed() {
@@ -397,6 +410,10 @@ pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, sou
     if !state.active_mode.load(Ordering::SeqCst) { return Err("Waypoint 已收起，取消切換。".into()); }
     let mut ids: std::collections::HashSet<_> = note_ids.into_iter().collect();
     if let Some(context) = source_context {
+        let context = {
+            let _access = crate::storage::context_access::read();
+            state.resolve_context(Some(&context)).unwrap()
+        };
         // Capture again after flushing: a note may have opened while JS awaited saves.
         if preserve_session != Some(true) {
             crate::session_capture::save_visible(&app, Some(&context)).map_err(|error| error.to_string())?;
@@ -421,7 +438,11 @@ fn suspend_saved_note(app: &AppHandle, id: String, context: String) -> Result<()
     let Some(win) = app.get_webview_window(&format!("note-{id}")) else { return Ok(()) };
     save_geometry_to_settings(&win, &id);
     win.hide().map_err(|error| error.to_string())?;
-    let evictions = state.window_cache.lock().unwrap().suspend(id, context);
+    let evictions = {
+        let _access = crate::storage::context_access::read();
+        let context = state.resolve_context(Some(&context)).unwrap();
+        state.window_cache.lock().unwrap().suspend(id, context)
+    };
     let mut close_error = None;
     for evicted in evictions {
         if let Some(old) = app.get_webview_window(&format!("note-{evicted}")) {
@@ -450,8 +471,8 @@ fn save_geometry_to_settings(win: &tauri::WebviewWindow, note_id: &str) {
     let scale = win.scale_factor().unwrap_or(1.0);
     let logical_pos = pos.to_logical::<f64>(scale);
     let logical_size = size.to_logical::<f64>(scale);
-    let url = win.url().map(|u| u.to_string()).unwrap_or_default();
-    let ctx = crate::commands::passthrough_cmd::parse_context_id_from_url(&url);
+    let _access = crate::storage::context_access::read();
+    let Some(ctx) = win.app_handle().state::<AppState>().open_notes_context.lock().unwrap().get(note_id).cloned() else { return };
     let bounds = crate::storage::notes::WindowBounds {
             x: logical_pos.x.round() as i32,
             y: logical_pos.y.round() as i32,
@@ -563,42 +584,21 @@ pub async fn cmd_exit_app_with_flush(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 快照當下所有 waypoint 視窗狀態（note-* 與 list）。
-pub fn snapshot_open_windows(app: &AppHandle) -> crate::storage::app_session::AppSession {
-    use crate::storage::app_session::{AppSession, OpenNoteRef};
-    let mut open_notes: Vec<OpenNoteRef> = Vec::new();
-    let mut list_open = false;
-    for (label, win) in app.webview_windows() {
-        if label == "list" {
-            if win.is_visible().unwrap_or(false) { list_open = true; }
-        } else if let Some(note_id) = label.strip_prefix("note-") {
-            if win.is_visible().unwrap_or(false) {
-                // 從 URL hash 解析 contextId（開窗時帶入）
-                let ctx = win
-                    .url()
-                    .ok()
-                    .and_then(|u| {
-                        let s = u.to_string();
-                        let hash = s.split_once('#').map(|(_, h)| h.to_string())?;
-                        let q = hash.trim_start_matches('/');
-                        // view=note&noteId=xxx&contextId=yyy
-                        for kv in q.split('&') {
-                            if let Some(v) = kv.strip_prefix("contextId=") {
-                                return Some(v.to_string());
-                            }
-                        }
-                        None
-                    });
-                open_notes.push(OpenNoteRef {
-                    note_id: note_id.to_string(),
-                    context_id: ctx,
-                });
-            }
-        }
-    }
-    AppSession { open_notes, list_open }
+fn visible_window_labels(app: &AppHandle) -> Vec<String> {
+    app.webview_windows().into_iter().filter(|(_, win)| win.is_visible().unwrap_or(false)).map(|(label, _)| label).collect()
 }
 
+fn snapshot_labels(app: &AppHandle, labels: &[String]) -> crate::storage::app_session::AppSession {
+    use crate::storage::app_session::{AppSession, OpenNoteRef};
+    let notes = app.state::<AppState>();
+    let registry = notes.open_notes_context.lock().unwrap();
+    let open_notes = labels.iter().filter_map(|label| {
+        let note_id = label.strip_prefix("note-")?;
+        let context_id = registry.get(note_id)?.clone();
+        Some(OpenNoteRef { note_id: note_id.into(), context_id })
+    }).collect();
+    AppSession { open_notes, list_open: labels.iter().any(|label| label == "list") }
+}
 /// 重新啟動 Waypoint：
 /// 1. 把當下開啟的筆記視窗寫入 app_session.json
 /// 2. 以目前 binary 執行新 process
@@ -609,8 +609,11 @@ pub fn snapshot_open_windows(app: &AppHandle) -> crate::storage::app_session::Ap
 pub async fn cmd_restart_app(app: AppHandle) -> Result<(), String> {
     crate::commands::flush::flush_notes(&app).await?;
     crate::session_capture::save_visible(&app, None).map_err(|error| error.to_string())?;
-    let snapshot = snapshot_open_windows(&app);
-    crate::storage::app_session::save(&snapshot).map_err(|e| e.to_string())?;
+    let visible = visible_window_labels(&app);
+    {
+        let _access = crate::storage::context_access::read();
+        crate::storage::app_session::save(&snapshot_labels(&app, &visible)).map_err(|error| error.to_string())?;
+    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // 以獨立 process 啟動，避免成為 child（父死 child 受影響）。
     #[cfg(unix)]
