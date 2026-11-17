@@ -6,6 +6,11 @@ async function mockNote(page: Page, failRead = false) {
       writes: [] as string[], closed: false, hold: false, fail: false,
       release: null as (() => void) | null,
       callbacks: {} as Record<number, (event: any) => unknown>, listeners: {} as Record<string, number>, nextId: 0,
+      targets: {} as Record<string, { kind: string; label?: string }>,
+      async emitTarget(event: string, label: string, payload: unknown) {
+        const target = this.targets[event];
+        if (target?.kind === "Any" || target?.label === label) await this.callbacks[this.listeners[event]]({ payload });
+      },
       acks: [] as { requestId: string; error: string | null }[],
       settingsWrites: [] as any[],
       failSettings: false, failRead,
@@ -14,7 +19,7 @@ async function mockNote(page: Page, failRead = false) {
     (window as any).__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "note-x" }, currentWebview: { label: "note-x", windowLabel: "note-x" } },
       invoke: async (cmd: string, args: any) => {
-        if (cmd === "plugin:event|listen") { state.listeners[args.event] = args.handler; return 0; }
+        if (cmd === "plugin:event|listen") { state.listeners[args.event] = args.handler; state.targets[args.event] = args.target; return 0; }
         if (cmd === "cmd_ack_note_flush") state.acks.push(args);
         if (cmd === "save_note_settings") {
           state.settingsWrites.push(args.settings);
@@ -66,6 +71,29 @@ test("failed note reads show an error and can reload after the file is repaired"
   await expect(page.locator(".tiptap-editor")).toBeVisible();
   await expect(page.locator(".title-input")).toHaveValue("Original");
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("another note's targeted close, rename and close failure do not affect this editor", async ({ page }) => {
+  await mockNote(page);
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    state.writes = [];
+    await state.emitTarget("waypoint://flush-and-save-now", "note-other", { requestId: "other", closing: true, title: "Other title" });
+  });
+  await expect(page.locator(".title-input")).toBeEnabled();
+  await expect(page.locator(".title-input")).toHaveValue("Original");
+  expect(await page.evaluate(() => (window as any).__saveTest.writes)).toEqual([]);
+  expect(await page.evaluate(() => (window as any).__saveTest.acks)).toEqual([]);
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    await state.emitTarget("waypoint://flush-and-save-now", "note-x", { requestId: "own", closing: true });
+    await state.emitTarget("waypoint://note-close-failed", "note-other", "foreign failure");
+  });
+  await expect(page.locator(".title-input")).toBeDisabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.evaluate(async () => (window as any).__saveTest.emitTarget("waypoint://note-close-failed", "note-x", "own failure"));
+  await expect(page.locator(".title-input")).toBeEnabled();
+  await expect(page.getByRole("alert")).toContainText("own failure");
 });
 
 test("unloaded notes reject rename and can close without writing empty content", async ({ page }) => {

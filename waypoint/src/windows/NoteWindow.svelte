@@ -111,7 +111,7 @@
     unlistenCloseFailed = await listen<string>("waypoint://note-close-failed", ({ payload }) => {
       setClosing(false);
       saveError = `無法關閉：${payload}`;
-    }).catch(() => null);
+    }, { target: `note-${noteId}` }).catch(() => null);
     unlistenFlush = await listen<string | { requestId: string; closing: boolean; title?: string | null }>("waypoint://flush-and-save-now", async ({ payload }) => {
       const requestId = typeof payload === "string" ? payload : payload.requestId;
       const closing = typeof payload === "object" && payload.closing;
@@ -135,7 +135,7 @@
         if (closing) setClosing(false);
         saveError = "儲存回報失敗，請保留視窗並重試。";
       }
-    }).catch(() => null);
+    }, { target: `note-${noteId}` }).catch(() => null);
     // 筆記被刪除時（從列表或其他視窗）-> 強制關閉，不 flush/saveContent（檔案已不存在）
     unlistenDeleted = await listen<{ noteId: string; contextId: string | null }>(
       "waypoint://note-deleted",
