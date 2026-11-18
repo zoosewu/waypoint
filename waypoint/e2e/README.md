@@ -53,7 +53,9 @@ npm run test:native-close
 
 第十個情境會顯示兩個屬於測試程序的 Windows Forms 視窗，依序切換原生焦點。確認前景事件實際觸發 context 更新（log 的 `source=event`），同一視窗改標題仍可由輪詢更新、切回筆記保留原 context、收起後繼續更新狀態但停止通知。測試也確認一般模式不輸出詳細標題／心跳紀錄；觀察自家焦點時會刻意等待超過兩輪備援輪詢，檢查不會誤切。測試期間請讓它完成焦點操作。
 
-預設執行全部十個情境。可設定 `WAYPOINT_NATIVE_CASE=foreground` 只重跑前景切換，或 `startup-close` 只重跑啟動關窗；其他有效值為 `success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`、`context-rename`。無效值直接回報錯誤，避免因拼字錯誤而沒有執行測試。
+第十一個情境操作真正的設定視窗：app.json 唯讀時勾選狀態回復、穿透快捷鍵註冊回復舊鍵且保留待重試輸入；解除唯讀後重試即生效，筆記也收到原生外觀通知。F23 擷取使用 DOM 鍵盤事件（CDP 鍵碼表不支援 F23），註冊結果透過原生快捷鍵 API 驗證。關閉設定視窗後，再從筆記直接呼叫設定 IPC，確認 Rust 仍發出外觀及工作列更新通知，並保留其他設定與未知欄位。
+
+預設執行全部十一個情境。可設定 `WAYPOINT_NATIVE_CASE=settings` 只重跑設定操作、`foreground` 只重跑前景切換，或 `startup-close` 只重跑啟動關窗；其他有效值為 `success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`、`context-rename`。無效值直接回報錯誤，避免因拼字錯誤而沒有執行測試。
 
 可用 `WAYPOINT_BINARY` 指定另一份測試 binary。測試啟動獨立的資料目錄及 WebView2 profile，只向該次啟動的 PID 傳送原生關窗訊息，並在結束時清理自己的程序。資料與 log 留在 repository 的 `.tools/native-close-*`，方便失敗分析。測試會暫時開啟本機 CDP 連接埠，僅供此隔離測試使用。這項測試驗證原生關窗事件，不等同於所有平台的鍵盤 Alt+F4／視窗管理員行為已驗證。
 

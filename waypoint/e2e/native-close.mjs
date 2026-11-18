@@ -74,6 +74,54 @@ async function verifyForeground(page, appPid, readLogs) {
   }
 }
 
+async function verifySettings(page, context, data) {
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_open_settings'));
+  await expect.poll(() => context.pages().some(candidate => candidate.url().includes('view=settings'))).toBe(true);
+  const settings = context.pages().find(candidate => candidate.url().includes('view=settings'));
+  const section = title => settings.locator('section').filter({ has: settings.getByRole('heading', { name: title, exact: true }) });
+  const transparent = section('穿透模式文字透明度');
+  const passthrough = section('穿透模式快捷鍵');
+  const configPath = path.join(data, 'app.json');
+  const before = await readFile(configPath, 'utf8');
+  await expect(transparent.getByRole('checkbox')).toBeEnabled();
+  await expect(page.locator('.note-window')).toHaveClass(/translucent-text/);
+  await chmod(configPath, 0o444);
+  try {
+    await transparent.getByRole('checkbox').click();
+    await expect(transparent.getByRole('alert')).toContainText('設定失敗');
+    await expect(transparent.getByRole('checkbox')).toBeChecked();
+    await expect(page.locator('.note-window')).toHaveClass(/translucent-text/);
+    await passthrough.locator('.hotkey-capture').click();
+    // CDP's key table omits F23; exercise the same capture handler with a DOM
+    // keyboard event, then verify registration through the native shortcut API.
+    await passthrough.locator('.hotkey-capture').dispatchEvent('keydown', { key: 'F23', ctrlKey: true, altKey: true, shiftKey: true });
+    await passthrough.getByRole('button', { name: '套用', exact: true }).click();
+    await expect(passthrough.getByRole('alert')).toContainText('儲存失敗');
+    expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:global-shortcut|is_registered', { shortcut: 'Ctrl+Shift+Q' }))).toBe(true);
+    expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:global-shortcut|is_registered', { shortcut: 'Ctrl+Alt+Shift+F23' }))).toBe(false);
+    expect(await readFile(configPath, 'utf8')).toBe(before);
+  } finally { await chmod(configPath, 0o666); }
+  await passthrough.getByRole('button', { name: '套用', exact: true }).click();
+  await expect(passthrough.getByRole('status')).toContainText('立即生效');
+  expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:global-shortcut|is_registered', { shortcut: 'Ctrl+Alt+Shift+F23' }))).toBe(true);
+  await transparent.getByRole('checkbox').uncheck();
+  await expect(page.locator('.note-window')).not.toHaveClass(/translucent-text/);
+  await settings.locator('.close-btn').click();
+  await expect.poll(() => settings.isClosed()).toBe(true);
+  // A caller with no settings UI still triggers the native notification. This
+  // would leave the note stale when notification depended on SettingsWindow JS.
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('set_transparent_includes_text', { value: true }));
+  await expect(page.locator('.note-window')).toHaveClass(/translucent-text/);
+  await page.evaluate(() => {
+    window.__nativeTaskbarNotifications = 0;
+    return window.__TAURI_INTERNALS__.invoke('plugin:event|listen', { event: 'waypoint://show-in-taskbar-changed', target: { kind: 'Any' }, handler: window.__TAURI_INTERNALS__.transformCallback(() => { window.__nativeTaskbarNotifications++; }) });
+  });
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_set_show_in_taskbar', { show: false }));
+  await expect.poll(() => page.evaluate(() => window.__nativeTaskbarNotifications)).toBe(1);
+  expect(JSON.parse(await readFile(configPath, 'utf8'))).toMatchObject({ transparentIncludesText: true, showInTaskbar: false, passthroughHotkey: 'Ctrl+Alt+Shift+F23', futureApp: true });
+  console.log('PASS: settings UI retries readonly failures, preserves shortcuts on rollback, applies passthrough immediately, and native broadcasts work without a settings window');
+}
+
 async function verifyStartupClose(page, context, data) {
   const note = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'native-startup', title: 'Loading note' }));
   const original = '# Loading note\nText saved before view opened';
@@ -253,6 +301,7 @@ async function runCase(mode) {
       await verifyForeground(page, app.pid, () => logs);
       return;
     }
+    if (mode === 'settings') await verifySettings(page, context, data);
 
     let controller;
     if (mode === 'success') {
@@ -449,7 +498,7 @@ async function runCase(mode) {
 }
 
 console.log(`Isolated test artifacts: ${artifacts}`);
-const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground'];
+const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings'];
 const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
 if (selectedCase && !cases.includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
 for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);

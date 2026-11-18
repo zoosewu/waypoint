@@ -12,7 +12,6 @@ mod note_close;
 mod session_capture;
 
 use state::AppState;
-use tauri::Listener;
 use tauri::Manager;
 
 /// 寫 panic / 重大錯誤訊息到 log 檔，Steam Deck / Windows 等無 console 環境下方便使用者回報。
@@ -259,12 +258,6 @@ pub fn run() {
                         .body(format!("「{}」可能已被其他程式占用。請至設定更換。", &config.passthrough_hotkey))
                         .show();
                 }
-            }
-            {
-                let handle = app.handle().clone();
-                app.listen("waypoint://show-in-taskbar-changed", move |_| {
-                    taskbar::refresh_taskbar_visibility(&handle);
-                });
             }
             // Restart 後還原：若有 app_session.json（cmd_restart_app 留下的快照），
             // 依序開回之前的筆記視窗，並視需要叫出列表。讀完即刪檔。
