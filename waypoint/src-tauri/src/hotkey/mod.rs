@@ -284,6 +284,9 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
     // 記錄 noteId→contextId，給 on_window_event 在 close-requested 時用
     let context = {
         let _access = crate::storage::context_access::read();
+        if app.state::<crate::note_close::CloseRequests>().pending(note_id) {
+            return Err(tauri::Error::Io(std::io::Error::other("筆記正在關閉或搬移，請稍後重試。")));
+        }
         let context = crate::commands::notes::resolve_context(app, context_id)
             .map_err(|error| tauri::Error::Io(std::io::Error::other(error.to_string())))?;
         app.state::<AppState>().ensure_context_not_deleting(context.as_deref())

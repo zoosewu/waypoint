@@ -382,9 +382,23 @@ pub fn move_note(src_context_id: Option<&str>, note_id: &str, dst_context_id: Op
 fn copy_publish_move(src: &Path, dst: &Path) -> std::io::Result<()> {
     let staging = dst.parent().unwrap().join(format!(".waypoint-move-{}.tmp", Uuid::new_v4()));
     std::fs::create_dir(&staging)?;
-    let result = copy_dir_recursive(src, &staging).and_then(|_| std::fs::rename(&staging, dst));
+    let retired = src.with_file_name(format!(".waypoint-move-{}.tmp", Uuid::new_v4()));
+    let result = (|| {
+        copy_dir_recursive(src, &staging)?;
+        std::fs::rename(src, &retired)?;
+        if let Err(error) = std::fs::rename(&staging, dst) {
+            std::fs::rename(&retired, src).map_err(|rollback| std::io::Error::other(
+                format!("Move failed ({error}); source retained at {} ({rollback})", retired.display())
+            ))?;
+            return Err(error);
+        }
+        Ok(())
+    })();
     if let Err(error) = result { let _ = std::fs::remove_dir_all(&staging); return Err(error); }
-    std::fs::remove_dir_all(src)
+    if let Err(error) = std::fs::remove_dir_all(&retired) {
+        crate::write_log_line(&format!("Moved note cleanup failed at {}: {error}", retired.display()));
+    }
+    Ok(())
 }
 
 fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
@@ -830,5 +844,20 @@ mod tests {
         assert_eq!(std::fs::read_to_string(source).unwrap(), "keep");
         assert!(!destination.exists());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn failed_copy_publication_restores_the_intact_source() {
+        let dir = TempDir::new().unwrap();
+        let source = dir.path().join("source");
+        let destination = dir.path().join("occupied");
+        for (folder, body) in [(&source, "original"), (&destination, "existing")] {
+            std::fs::create_dir(folder).unwrap();
+            std::fs::write(folder.join("content.md"), body).unwrap();
+        }
+        assert!(copy_publish_move(&source, &destination).is_err());
+        assert_eq!(std::fs::read_to_string(source.join("content.md")).unwrap(), "original");
+        assert_eq!(std::fs::read_to_string(destination.join("content.md")).unwrap(), "existing");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 }

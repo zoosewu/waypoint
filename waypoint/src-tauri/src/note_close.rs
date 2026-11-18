@@ -7,8 +7,17 @@ use tauri::{AppHandle, Emitter, Manager};
 pub struct CloseRequests(Mutex<HashSet<String>>);
 
 impl CloseRequests {
-    fn begin(&self, id: &str) -> bool { self.0.lock().unwrap().insert(id.to_string()) }
-    fn finish(&self, id: &str) { self.0.lock().unwrap().remove(id); }
+    pub fn begin<'a>(&'a self, id: &'a str) -> Option<CloseGuard<'a>> {
+        self.0.lock().unwrap().insert(id.to_string()).then(|| CloseGuard { requests: self, id })
+    }
+
+    pub fn pending(&self, id: &str) -> bool { self.0.lock().unwrap().contains(id) }
+}
+
+pub struct CloseGuard<'a> { requests: &'a CloseRequests, id: &'a str }
+
+impl Drop for CloseGuard<'_> {
+    fn drop(&mut self) { self.requests.0.lock().unwrap().remove(self.id); }
 }
 
 /// Only callers that already saved, or intentionally deleted a note, may bypass flushing.
@@ -33,7 +42,7 @@ pub async fn close_note(app: AppHandle, id: String) -> Result<(), String> {
     let label = format!("note-{id}");
     if app.get_webview_window(&label).is_none() { return Ok(()); }
     let requests = app.state::<CloseRequests>();
-    if !requests.begin(&id) { return Ok(()); }
+    let Some(_guard) = requests.begin(&id) else { return Ok(()) };
     let result = match crate::commands::flush::flush_note_for_close(&app, label.clone()).await {
         Ok(()) => destroy_saved_note(&app, &id),
         Err(error) => Err(error),
@@ -42,7 +51,6 @@ pub async fn close_note(app: AppHandle, id: String) -> Result<(), String> {
         crate::write_log_line(&format!("close cancelled for {label}: {error}"));
         let _ = app.emit_to(&label, "waypoint://note-close-failed", error);
     }
-    requests.finish(&id);
     result
 }
 
@@ -53,11 +61,12 @@ mod tests {
     #[test]
     fn duplicate_requests_are_coalesced_and_failure_can_be_retried() {
         let requests = CloseRequests::default();
-        assert!(requests.begin("a"));
-        assert!(!requests.begin("a"));
-        assert!(requests.begin("b"));
-        requests.finish("a");
-        assert!(requests.begin("a"));
-        assert!(!requests.begin("b"));
+        let a = requests.begin("a").unwrap();
+        assert!(requests.begin("a").is_none());
+        let _b = requests.begin("b").unwrap();
+        drop(a);
+        assert!(!requests.pending("a"));
+        assert!(requests.begin("a").is_some());
+        assert!(requests.begin("b").is_none());
     }
 }

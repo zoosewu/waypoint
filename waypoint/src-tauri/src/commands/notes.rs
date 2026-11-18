@@ -119,17 +119,50 @@ pub async fn duplicate_note(app: AppHandle, src_context_id: Option<String>, src_
 #[tauri::command]
 pub async fn move_note(app: AppHandle, src_context_id: Option<String>, note_id: String, dst_context_id: Option<String>) -> Result<(), WaypointError> {
     if src_context_id == dst_context_id { return Ok(()); }
-    crate::commands::flush::flush_notes(&app).await.map_err(WaypointError::Io)?;
-    crate::note_close::destroy_saved_note(&app, &note_id).map_err(WaypointError::Io)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let _access = crate::storage::context_access::read();
+    let requests = app.state::<crate::note_close::CloseRequests>();
+    let (_guard, open) = {
+        let _access = crate::storage::context_access::write();
+        let state = app.state::<crate::state::AppState>();
         let source = resolve_context(&app, src_context_id.as_deref())?;
         let target = resolve_context(&app, dst_context_id.as_deref())?;
-        app.state::<crate::state::AppState>().ensure_context_not_deleting(target.as_deref())?;
-        notes::move_note(source.as_deref(), &note_id, target.as_deref())?;
-        app.state::<crate::state::AppState>().context_created(target.as_deref());
-        Ok(())
-    }).await.map_err(|error| WaypointError::Io(error.to_string()))?
+        if source == target { return Ok(()); }
+        state.ensure_context_not_deleting(source.as_deref())?;
+        state.ensure_context_not_deleting(target.as_deref())?;
+        let guard = requests.begin(&note_id).ok_or_else(|| WaypointError::Io("筆記正在關閉或搬移，請稍後重試。".into()))?;
+        let editor = state.open_notes_context.lock().unwrap().get(&note_id).cloned();
+        if editor.as_ref().is_some_and(|actual| actual != &source) {
+            return Err(WaypointError::NoteNotFound(note_id.clone()));
+        }
+        (guard, editor.is_some())
+    };
+    let label = format!("note-{note_id}");
+    let result: Result<(), WaypointError> = async {
+        if open {
+            crate::commands::flush::flush_note_for_close(&app, label.clone()).await.map_err(WaypointError::Io)?;
+            crate::hotkey::save_geometry_for_label(&app, &label);
+        }
+        let worker = app.clone();
+        let id = note_id.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let _access = crate::storage::context_access::read();
+            let state = worker.state::<crate::state::AppState>();
+            let source = resolve_context(&worker, src_context_id.as_deref())?;
+            let target = resolve_context(&worker, dst_context_id.as_deref())?;
+            state.ensure_context_not_deleting(source.as_deref())?;
+            state.ensure_context_not_deleting(target.as_deref())?;
+            notes::move_note(source.as_deref(), &id, target.as_deref())?;
+            state.context_created(target.as_deref());
+            Ok(())
+        }).await.map_err(|error| WaypointError::Io(error.to_string()))?
+    }.await;
+    if open {
+        if let Err(error) = &result {
+            let _ = app.emit_to(&label, "waypoint://note-close-failed", error.to_string());
+        } else if let Some(window) = app.get_webview_window(&label) {
+            window.destroy().map_err(|error| WaypointError::Io(format!("筆記已搬移，但來源視窗無法關閉：{error}")))?;
+        }
+    }
+    result
 }
 
 #[tauri::command]

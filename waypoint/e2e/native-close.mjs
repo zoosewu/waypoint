@@ -148,6 +148,42 @@ async function verifySettings(page, context, data) {
   console.log('PASS: settings UI retries readonly failures, preserves shortcuts on rollback, applies passthrough immediately, and native broadcasts work without a settings window');
 }
 
+async function verifyNoteMove(page, context, data) {
+  const source = 'native-move-source', target = 'native-move-target';
+  const note = await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('create_note', { contextId, title: 'Move fixture' }), source);
+  await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), note);
+  await expect.poll(() => context.pages().some(p => p.url().includes(note.id))).toBe(true);
+  const editor = context.pages().find(p => p.url().includes(note.id));
+  await expect(editor.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+  const move = () => page.evaluate(args => window.__TAURI_INTERNALS__.invoke('move_note', args),
+    { noteId: note.id, srcContextId: source, dstContextId: target });
+  const dest = path.join(data, 'contexts', target, note.id);
+  await mkdir(dest, { recursive: true });
+  await editor.evaluate(() => {
+    window.__moveEditor = window.__waypointTiptapEditor;
+    window.__moveEditor.commands.insertContent('before collision');
+  });
+  await expect(move()).rejects.toBeDefined();
+  await expect(editor.locator('.title-input')).toBeEnabled();
+  expect(await editor.evaluate(() => window.__moveEditor === window.__waypointTiptapEditor)).toBe(true);
+  expect(await readFile(path.join(data, 'contexts', source, note.id, 'content.md'), 'utf8')).toContain('before collision');
+  await rmdir(dest);
+  const unrelated = path.join(data, 'global', 'native-close-note', 'content.md');
+  await chmod(unrelated, 0o444);
+  try {
+    await page.evaluate(() => window.__waypointTiptapEditor.commands.insertContent('unrelated pending edit'));
+    await editor.evaluate(() => window.__moveEditor.commands.insertContent('after collision'));
+    await move();
+    await expect.poll(() => editor.isClosed()).toBe(true);
+    const saved = await readFile(path.join(dest, 'content.md'), 'utf8');
+    expect(saved).toContain('before collision');
+    expect(saved).toContain('after collision');
+    expect(await readdir(path.join(data, 'contexts', source))).not.toContain(note.id);
+    await expect(page.locator('.title-input')).toBeEnabled();
+  } finally { await chmod(unrelated, 0o666); }
+  console.log('PASS: failed move preserves the same editable WebView and retry moves pending input independently');
+}
+
 async function verifyContextDeletion(page, context, data) {
   const original = 'native-delete';
   const target = 'native-delete-final';
@@ -436,6 +472,7 @@ async function runCase(mode) {
     }
     if (mode === 'settings') await verifySettings(page, context, data);
     if (mode === 'context-delete') { await verifyContextDeletion(page, context, data); return; }
+    if (mode === 'move') { await verifyNoteMove(page, context, data); return; }
 
     let controller;
     if (mode === 'success') {
@@ -632,7 +669,7 @@ async function runCase(mode) {
 }
 
 console.log(`Isolated test artifacts: ${artifacts}`);
-const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings', 'context-delete'];
+const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings', 'context-delete', 'move'];
 const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
 if (selectedCase && !cases.includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
 for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);
