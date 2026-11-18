@@ -55,7 +55,9 @@ npm run test:native-close
 
 第十一個情境操作真正的設定視窗：app.json 唯讀時勾選狀態回復、穿透快捷鍵註冊回復舊鍵且保留待重試輸入；解除唯讀後重試即生效，筆記也收到原生外觀通知。F23 擷取使用 DOM 鍵盤事件（CDP 鍵碼表不支援 F23），註冊結果透過原生快捷鍵 API 驗證。關閉設定視窗後，再從筆記直接呼叫設定 IPC，確認 Rust 仍發出外觀及工作列更新通知，並保留其他設定與未知欄位。
 
-預設執行全部十一個情境。可設定 `WAYPOINT_NATIVE_CASE=settings` 只重跑設定操作、`foreground` 只重跑前景切換，或 `startup-close` 只重跑啟動關窗；其他有效值為 `success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`、`context-rename`。無效值直接回報錯誤，避免因拼字錯誤而沒有執行測試。
+第十二個情境使用可見及隱藏快取的區域筆記，先改名建立舊名稱，再驗證 app.json 唯讀造成刪除失敗時，編輯器實例、待存文字、設定及重啟紀錄均保留。解除唯讀後暫停目標筆記的儲存回報，檢查刪除尚未完成時會拒絕新增、重複刪除與改名；同時讓另一篇全域筆記儲存失敗，確認不阻擋目標刪除。成功後檢查只有目標視窗關閉、別名／重啟紀錄清理、舊名稱與目前名稱的過期正文／排序／session／開窗要求不會重建舊資料，且可明確建立同名 context。此情境只刪除 `.tools/native-close-*` 中的隔離資料。
+
+預設執行全部十二個情境。可設定 `WAYPOINT_NATIVE_CASE=context-delete` 只重跑 context 刪除、`settings` 只重跑設定操作、`foreground` 只重跑前景切換，或 `startup-close` 只重跑啟動關窗；其他有效值為 `success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`、`context-rename`。無效值直接回報錯誤，避免因拼字錯誤而沒有執行測試。
 
 可用 `WAYPOINT_BINARY` 指定另一份測試 binary。測試啟動獨立的資料目錄及 WebView2 profile，只向該次啟動的 PID 傳送原生關窗訊息，並在結束時清理自己的程序。資料與 log 留在 repository 的 `.tools/native-close-*`，方便失敗分析。測試會暫時開啟本機 CDP 連接埠，僅供此隔離測試使用。這項測試驗證原生關窗事件，不等同於所有平台的鍵盤 Alt+F4／視窗管理員行為已驗證。
 

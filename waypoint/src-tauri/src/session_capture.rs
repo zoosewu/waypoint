@@ -33,8 +33,8 @@ pub fn save_visible(app: &AppHandle, requested_context: Option<&str>) -> Result<
     // Permanent closes already prune persisted intent in Destroyed.
     if visible.is_empty() { return Ok(()); }
     let _access = crate::storage::context_access::read();
-    let requested_context = state.resolve_context(requested_context);
-    let active = state.resolve_context(Some(&active)).unwrap();
+    let requested_context = requested_context.map(|context| state.session_key(context));
+    let active = state.session_key(&active);
     let notes = state.open_notes_context.lock().unwrap();
     if !state.active_mode.load(std::sync::atomic::Ordering::SeqCst) { return Ok(()); }
     // Destruction prunes sessions under this same mutex, so a stale visibility query

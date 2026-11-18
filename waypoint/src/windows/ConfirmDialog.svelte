@@ -4,13 +4,14 @@
   export let cancelText: string = "取消";
   export let onConfirm: () => void;
   export let onCancel: () => void;
+  export let busy = false;
 </script>
 
-<div class="overlay" on:click={onCancel}>
+<div class="overlay" on:click={() => { if (!busy) onCancel(); }}>
   <div class="dialog" on:click|stopPropagation={() => {}}>
     <p class="msg">{message}</p>
-    <button class="danger" on:click={onConfirm}>{confirmText}</button>
-    <button class="cancel" on:click={onCancel}>{cancelText}</button>
+    <button disabled={busy} class="danger" on:click={onConfirm}>{busy ? "處理中…" : confirmText}</button>
+    <button disabled={busy} class="cancel" on:click={onCancel}>{cancelText}</button>
   </div>
 </div>
 

@@ -2,7 +2,7 @@
 import { chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, writeFile, readFile, rmdir, chmod } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, readdir, rmdir, chmod } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -146,6 +146,113 @@ async function verifySettings(page, context, data) {
   await expect.poll(() => page.evaluate(() => window.__nativeTaskbarNotifications)).toBe(1);
   expect(JSON.parse(await readFile(configPath, 'utf8'))).toMatchObject({ transparentIncludesText: true, showInTaskbar: false, passthroughHotkey: 'Ctrl+Alt+Shift+F23', futureApp: true });
   console.log('PASS: settings UI retries readonly failures, preserves shortcuts on rollback, applies passthrough immediately, and native broadcasts work without a settings window');
+}
+
+async function verifyContextDeletion(page, context, data) {
+  const original = 'native-delete';
+  const target = 'native-delete-final';
+  const create = contextId => page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('create_note', { contextId, title: 'Deletion fixture' }), contextId);
+  const open = async note => {
+    await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), note);
+    await expect.poll(() => context.pages().some(candidate => candidate.url().includes(note.id))).toBe(true);
+    const view = context.pages().find(candidate => candidate.url().includes(note.id));
+    await expect(view.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+    return view;
+  };
+  const a = await create(original), hidden = await create(original), keep = await create('native-delete-keep');
+  const aView = await open(a), hiddenView = await open(hidden), keepView = await open(keep);
+  await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('cmd_suspend_note_windows', { noteIds: [], sourceContext: contextId, preserveSession: true }), original);
+  await open(a);
+  expect(await hiddenView.evaluate(label => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label }), `note-${hidden.id}`)).toBe(false);
+  await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('set_context_match_by', { contextId, matchBy: 'process' }), original);
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('set_context_alias', { fromContext: 'native-delete-incoming', toContext: 'native-delete' }));
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('set_context_alias', { fromContext: 'native-delete-chain', toContext: 'native-delete-incoming' }));
+  await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('rename_context', args), { oldId: original, newId: target });
+  await aView.evaluate(() => { window.__beforeDelete = window.__waypointTiptapEditor; });
+  const snapshot = path.join(data, 'app_session.json');
+  const beforeSnapshot = JSON.stringify({ openNotes: [{ noteId: a.id, contextId: target }, { noteId: keep.id, contextId: keep.contextId, futureNote: true }, { noteId: 'native-close-note', contextId: null }], futureSnapshot: true });
+  await writeFile(snapshot, beforeSnapshot);
+  const configPath = path.join(data, 'app.json');
+  const beforeConfig = await readFile(configPath, 'utf8');
+  await chmod(configPath, 0o444);
+  let rejected;
+  try {
+    await aView.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' pending before failed deletion'));
+    rejected = await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('delete_context', { contextId }).then(() => false, () => true), target);
+  } finally { await chmod(configPath, 0o666); }
+  expect(rejected).toBe(true);
+  expect(aView.isClosed()).toBe(false); expect(hiddenView.isClosed()).toBe(false);
+  expect(await aView.evaluate(() => window.__beforeDelete === window.__waypointTiptapEditor)).toBe(true);
+  await expect(aView.locator('.title-input')).toBeEnabled();
+  expect(await readFile(snapshot, 'utf8')).toBe(beforeSnapshot);
+  expect(await readFile(configPath, 'utf8')).toBe(beforeConfig);
+  expect(await readFile(path.join(data, 'contexts', target, a.id, 'content.md'), 'utf8')).toContain('pending before failed deletion');
+  expect((await readdir(path.join(data, 'contexts'))).some(name => name.startsWith('.waypoint-delete-'))).toBe(false);
+
+  // A different note's save failure must not block deleting this context.
+  const globalContent = path.join(data, 'global', 'native-close-note', 'content.md');
+  await aView.evaluate(() => {
+    const native = window.chrome.webview.postMessage.bind(window.chrome.webview);
+    window.chrome.webview.postMessage = message => {
+      const payload = typeof message === 'string' ? JSON.parse(message) : message;
+      if (payload.cmd !== 'cmd_ack_note_flush') return native(message);
+      window.__releaseDeleteAck = () => {
+        window.chrome.webview.postMessage = native;
+        native(message);
+      };
+    };
+  });
+  await chmod(globalContent, 0o444);
+  try {
+    await page.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' global edit survives context deletion'));
+    await page.evaluate(contextId => {
+      window.__deleteStatus = 'pending';
+      void window.__TAURI_INTERNALS__.invoke('delete_context', { contextId }).then(() => { window.__deleteStatus = 'done'; }, error => { window.__deleteStatus = String(error); });
+    }, target);
+    await expect.poll(() => aView.evaluate(() => typeof window.__releaseDeleteAck === 'function')).toBe(true);
+    for (const [command, args] of [
+      ['create_note', { contextId: target, title: 'Must not appear during deletion' }],
+      ['delete_context', { contextId: target }],
+      ['rename_context', { oldId: target, newId: 'must-not-rename-during-delete' }],
+    ]) {
+      expect(await page.evaluate(({ command, args }) => window.__TAURI_INTERNALS__.invoke(command, args).then(() => false, () => true), { command, args })).toBe(true);
+    }
+    await aView.evaluate(() => { window.__releaseDeleteAck(); });
+    await expect.poll(() => page.evaluate(() => window.__deleteStatus)).toBe('done');
+  } finally { await chmod(globalContent, 0o666); }
+  await expect.poll(() => aView.isClosed() && hiddenView.isClosed()).toBe(true);
+  expect(keepView.isClosed()).toBe(false); expect(page.isClosed()).toBe(false);
+  await expect(page.locator('.title-input')).toBeEnabled();
+  const config = JSON.parse(await readFile(configPath, 'utf8'));
+  expect(config.contexts[target]).toBeUndefined();
+  for (const name of [original, 'native-delete-incoming', 'native-delete-chain']) expect(config.contextAliases[name]).toBeUndefined();
+  expect(config.contexts['native-unused']).toMatchObject({ futureContext: 42 });
+  expect(config.futureApp).toBe(true);
+  const restart = JSON.parse(await readFile(snapshot, 'utf8'));
+  expect(restart).toMatchObject({ futureSnapshot: true, openNotes: [{ noteId: keep.id, contextId: keep.contextId, futureNote: true }, { noteId: 'native-close-note', contextId: null }] });
+  for (const name of [original, target]) {
+    await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('set_note_order', { contextId, order: ['obsolete'] }), name);
+    await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('save_session', { contextId, sess: { openContextNotes: ['obsolete'], openGlobalNotes: [] } }), name);
+    const session = await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('load_session', { contextId }), name);
+    expect(session.openContextNotes).toEqual([]);
+    expect(session.openGlobalNotes).toContain('native-close-note');
+    await expect(readdir(path.join(data, 'contexts', name))).rejects.toThrow();
+  }
+  const lateSave = await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('save_content', args).then(() => false, () => true), { contextId: original, noteId: a.id, content: 'obsolete content' });
+  expect(lateSave).toBe(true);
+  const staleOpen = await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', args).then(() => false, () => true), { contextId: target, noteId: a.id });
+  expect(staleOpen).toBe(true);
+  expect(context.pages().some(candidate => candidate.url().includes(a.id))).toBe(false);
+  expect((await readdir(path.join(data, 'contexts'))).some(name => name.startsWith('.waypoint-delete-'))).toBe(false);
+  const revived = await create(target);
+  await open(revived);
+  await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('set_note_order', { contextId: note.contextId, order: [note.id] }), revived);
+  expect(JSON.parse(await readFile(path.join(data, 'contexts', target, '_order.json'), 'utf8'))).toEqual([revived.id]);
+  await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('save_session', { contextId: note.contextId, sess: { openContextNotes: [], openGlobalNotes: [] } }), revived);
+  expect(JSON.parse(await readFile(path.join(data, 'contexts', target, 'session.json'), 'utf8')).openContextNotes).toEqual([revived.id]);
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_suspend_note_windows', { noteIds: [] }));
+  expect(await readFile(globalContent, 'utf8')).toContain('global edit survives context deletion');
+  console.log('PASS: context deletion preserves live editors on metadata failure, closes visible/cached targets only, prunes aliases and restart refs, blocks stale resurrection, and allows explicit recreation');
 }
 
 async function verifyStartupClose(page, context, data) {
@@ -328,6 +435,7 @@ async function runCase(mode) {
       return;
     }
     if (mode === 'settings') await verifySettings(page, context, data);
+    if (mode === 'context-delete') { await verifyContextDeletion(page, context, data); return; }
 
     let controller;
     if (mode === 'success') {
@@ -524,7 +632,7 @@ async function runCase(mode) {
 }
 
 console.log(`Isolated test artifacts: ${artifacts}`);
-const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings'];
+const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings', 'context-delete'];
 const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
 if (selectedCase && !cases.includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
 for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);

@@ -22,7 +22,14 @@ pub fn destroy_saved_note(app: &AppHandle, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn destroy_deleted_note(app: &AppHandle, id: &str) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(&format!("note-{id}")) { win.destroy().map_err(|error| error.to_string())?; }
+    Ok(())
+}
+
 pub async fn close_note(app: AppHandle, id: String) -> Result<(), String> {
+    let deleted = app.state::<crate::state::AppState>().deleted_notes.lock().unwrap().contains_key(&id);
+    if deleted { return destroy_deleted_note(&app, &id); }
     let label = format!("note-{id}");
     if app.get_webview_window(&label).is_none() { return Ok(()); }
     let requests = app.state::<CloseRequests>();

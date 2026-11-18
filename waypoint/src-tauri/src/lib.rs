@@ -148,7 +148,7 @@ pub fn run() {
                         let _access = storage::context_access::read();
                         let state = app.state::<crate::state::AppState>();
                         let mut notes = state.open_notes_context.lock().unwrap();
-                        let reference = notes.remove(note_id);
+                        let reference = notes.remove(note_id).or_else(|| state.deleted_notes.lock().unwrap().remove(note_id).map(Some));
                         if !eviction {
                             if let Some(context) = &reference {
                                 if let Err(error) = storage::session::forget_note(context.as_deref(), note_id) {

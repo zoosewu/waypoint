@@ -150,7 +150,7 @@ fn run_hotkey_cycle(app: &AppHandle) {
 fn restore_notes_from_session(app: &AppHandle) {
     let state = app.state::<AppState>();
     let active_ctx = state.active_context_id.lock().unwrap().clone();
-    let session_key = active_ctx.clone().unwrap_or_else(|| "_global_only_".to_string());
+    let session_key = state.session_key(active_ctx.as_deref().unwrap_or("_global_only_"));
     if let Ok(sess) = crate::storage::session::load_session(&session_key) {
         crate::write_log_line(&format!(
             "restore_notes_from_session: key={} ctx_n={} global_n={}",
@@ -286,6 +286,11 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
         let _access = crate::storage::context_access::read();
         let context = crate::commands::notes::resolve_context(app, context_id)
             .map_err(|error| tauri::Error::Io(std::io::Error::other(error.to_string())))?;
+        app.state::<AppState>().ensure_context_not_deleting(context.as_deref())
+            .map_err(|error| tauri::Error::Io(std::io::Error::other(error.to_string())))?;
+        if !crate::storage::notes::note_exists(context.as_deref(), note_id) {
+            return Err(tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "筆記已不存在，請重新整理列表。")));
+        }
         app.state::<AppState>().open_notes_context.lock().unwrap().insert(note_id.to_string(), context.clone());
         context
     };
@@ -353,8 +358,18 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
         if app.get_webview_window(&label).is_none() {
             let _access = crate::storage::context_access::read();
             app.state::<AppState>().open_notes_context.lock().unwrap().remove(note_id);
+            app.state::<AppState>().deleted_notes.lock().unwrap().remove(note_id);
         }
         return Err(error);
+    }
+    let still_exists = {
+        let _access = crate::storage::context_access::read();
+        let context = app.state::<AppState>().resolve_context(context_id);
+        crate::storage::notes::note_exists(context.as_deref(), note_id)
+    };
+    if !still_exists {
+        let _ = crate::note_close::destroy_deleted_note(app, note_id);
+        return Err(tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "筆記在開啟期間已刪除。")));
     }
     if !focus && app.state::<crate::commands::flush::FlushRequests>().focus_requested(&label) {
         if let Some(win) = app.get_webview_window(&label) { force_raise(&win); }

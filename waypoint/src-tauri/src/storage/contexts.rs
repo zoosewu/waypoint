@@ -71,7 +71,12 @@ fn patch_restart_snapshot(bytes: &[u8], old: &str, new: &str) -> Result<Vec<u8>,
 
 /// Return the write guard so callers can update runtime references before releasing it.
 /// Roll back ordinary I/O failures; directory + JSON changes are not a power-loss transaction.
+#[cfg(test)]
 pub fn rename(old: &str, new: &str) -> Result<(super::context_access::Access, AppConfig), WaypointError> {
+    rename_checked(old, new, || Ok(()))
+}
+
+pub fn rename_checked(old: &str, new: &str, check: impl FnOnce() -> Result<(), WaypointError>) -> Result<(super::context_access::Access, AppConfig), WaypointError> {
     validate_id(old)?; validate_new_id(new)?;
     // Config updates may register native shortcuts: acquire their mutex before the
     // filesystem barrier, so a queued UI read cannot deadlock a shortcut callback.
@@ -79,6 +84,7 @@ pub fn rename(old: &str, new: &str) -> Result<(super::context_access::Access, Ap
     let config_lock = atomic_file::lock_for(&config_path);
     let _config_guard = config_lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     let access = super::context_access::write();
+    check()?;
     let old_path = paths::context_dir(old);
     let new_path = paths::context_dir(new);
     if old == new { return Ok((access, app_config::load()?)); }
@@ -132,6 +138,104 @@ pub fn set_alias(from: &str, to: &str) -> Result<(super::context_access::Access,
     })
 }
 
+fn deleted_config(mut config: AppConfig, id: &str) -> AppConfig {
+    let before = config.context_aliases.clone();
+    config.contexts.remove(id);
+    // Remove every route passing through the deleted name, while preserving the
+    // source directories and unrelated settings (including unknown fields).
+    config.context_aliases.retain(|source, _| {
+        let mut current = source.as_str();
+        let mut visited = std::collections::HashSet::new();
+        loop {
+            if current == id { return false; }
+            if !visited.insert(current) { return true; }
+            match before.get(current) { Some(next) => current = next, None => return true }
+        }
+    });
+    config
+}
+
+fn remove_restart_context(bytes: &[u8], id: &str) -> Result<Vec<u8>, WaypointError> {
+    let mut snapshot: serde_json::Value = serde_json::from_slice(bytes)?;
+    let object = snapshot.as_object_mut().ok_or_else(|| WaypointError::InvalidSettings("重啟紀錄格式無效。".into()))?;
+    let mut changed = false;
+    if let Some(notes) = object.get_mut("openNotes") {
+        let notes = notes.as_array_mut().ok_or_else(|| WaypointError::InvalidSettings("重啟筆記紀錄格式無效。".into()))?;
+        let before = notes.len();
+        notes.retain(|note| note.get("contextId").and_then(|value| value.as_str()) != Some(id));
+        changed = notes.len() != before;
+    }
+    if changed { Ok(serde_json::to_vec_pretty(&snapshot)?) } else { Ok(bytes.to_vec()) }
+}
+
+/// Remove the context from the live namespace before purging its files. Ordinary
+/// metadata failures restore both the directory and restart snapshot. The caller
+/// updates runtime references under the returned guard, then closes windows and
+/// purges the staged directory without holding filesystem/config locks.
+pub fn delete(id: &str) -> Result<(super::context_access::Access, AppConfig, Option<std::path::PathBuf>), WaypointError> {
+    validate_id(id)?;
+    let config_path = paths::app_config_path();
+    let config_lock = atomic_file::lock_for(&config_path);
+    let _config_guard = config_lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+    let access = super::context_access::write();
+    let source = paths::context_dir(id);
+    let staged = match std::fs::symlink_metadata(&source) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Err(WaypointError::InvalidSettings("無法刪除符號連結或非資料夾 context。".into())),
+        Ok(_) => Some(source.with_file_name(format!(".waypoint-delete-{}", uuid::Uuid::new_v4()))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    #[cfg(windows)]
+    if staged.is_some() {
+        let mut exact_name = false;
+        for entry in std::fs::read_dir(source.parent().unwrap())? {
+            if entry?.file_name() == std::ffi::OsStr::new(id) { exact_name = true; break; }
+        }
+        if !exact_name { return Err(WaypointError::InvalidSettings("Context 名稱大小寫已變更，請重新整理後再刪除。".into())); }
+    }
+    let before_config = app_config::load()?;
+    let config = deleted_config(before_config.clone(), id);
+    let config_bytes = serde_json::to_vec_pretty(&config)?;
+    let snapshot_path = paths::data_dir().join("app_session.json");
+    let snapshot_lock = atomic_file::lock_for(&snapshot_path);
+    let _snapshot_guard = snapshot_lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+    let before = match std::fs::read(&snapshot_path) {
+        Ok(bytes) => Some(bytes), Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    let after = before.as_deref().map(|bytes| remove_restart_context(bytes, id)).transpose()?;
+    if let Some(staged) = &staged { std::fs::rename(&source, staged)?; }
+    let mut snapshot_written = false;
+    let result = (|| -> Result<(), WaypointError> {
+        if let Some(after) = after.as_ref().filter(|after| Some(after.as_slice()) != before.as_deref()) {
+            atomic_file::write(&snapshot_path, after)?; snapshot_written = true;
+        }
+        if config != before_config { atomic_file::write(&config_path, &config_bytes)?; }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let snapshot_rollback = if snapshot_written { atomic_file::write(&snapshot_path, before.as_ref().unwrap()) } else { Ok(()) };
+        let directory_rollback = if let Some(staged) = &staged { std::fs::rename(staged, &source) } else { Ok(()) };
+        if let Err(rollback) = snapshot_rollback.and(directory_rollback) {
+            return Err(WaypointError::Io(format!("{error}；刪除回復未完成：{rollback}。請保留 {} 與暫存資料夾中的筆記。", source.display())));
+        }
+        return Err(error);
+    }
+    if config != before_config { app_config::invalidate_cache(); }
+    Ok((access, config, staged))
+}
+
+pub fn purge_deleted(path: &std::path::Path) -> std::io::Result<()> {
+    let root = paths::data_dir().join("contexts");
+    if path.parent() != Some(root.as_path()) || !path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(".waypoint-delete-")) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid staged context path"));
+    }
+    if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "staged context is a symbolic link"));
+    }
+    std::fs::remove_dir_all(path)
+}
+
 /// Storage-only callers use this helper; runtime callers keep the same guard through metadata updates.
 #[cfg(test)]
 fn rename_isolated(old: &str, new: &str) -> Result<AppConfig, WaypointError> {
@@ -149,6 +253,81 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("HOME", dir.path());
         (dir, lock)
+    }
+
+    #[test]
+    fn deletion_stages_only_the_named_context_and_prunes_routes_and_restart_refs() {
+        let (_dir, _lock) = setup();
+        let removed = notes::create_note(Some("gone"), "Latest body").unwrap();
+        let kept = notes::create_note(Some("keep"), "Keep").unwrap();
+        let global = notes::create_note(None, "Global").unwrap();
+        app_config::update(|config| {
+            config.contexts.insert("gone".into(), app_config::ContextConfig { match_by: app_config::MatchBy::Process, extra: Default::default() });
+            config.context_aliases.extend([("incoming".into(), "gone".into()), ("chain".into(), "incoming".into()), ("gone".into(), "keep".into()), ("other".into(), "keep".into())]);
+            config.extra.insert("future".into(), true.into()); Ok(())
+        }).unwrap();
+        let snapshot = paths::data_dir().join("app_session.json");
+        std::fs::write(&snapshot, br#"{"openNotes":[{"noteId":"deleted","contextId":"gone"},{"noteId":"kept","contextId":"keep","futureNote":7},{"noteId":"global","contextId":null}],"futureSnapshot":42}"#).unwrap();
+        let (access, config, staged) = delete("gone").unwrap();
+        assert!(!paths::context_dir("gone").exists());
+        assert!(!config.contexts.contains_key("gone"));
+        assert_eq!(config.context_aliases, std::collections::HashMap::from([("other".into(), "keep".into())]));
+        assert_eq!(config.extra["future"], true);
+        assert!(notes::note_exists(Some("keep"), &kept.id));
+        assert!(notes::note_exists(None, &global.id));
+        let staged = staged.unwrap();
+        assert_eq!(std::fs::read_to_string(staged.join(&removed.id).join("content.md")).unwrap(), removed.content);
+        let value: serde_json::Value = serde_json::from_slice(&std::fs::read(snapshot).unwrap()).unwrap();
+        assert_eq!(value["openNotes"].as_array().unwrap().len(), 2);
+        assert_eq!(value["openNotes"][0]["futureNote"], 7);
+        assert_eq!(value["futureSnapshot"], 42);
+        drop(access);
+        assert!(purge_deleted(&paths::context_dir("keep")).is_err());
+        purge_deleted(&staged).unwrap();
+        assert!(!staged.exists());
+    }
+
+    #[test]
+    fn deletion_rolls_back_directory_and_restart_bytes_if_config_commit_fails() {
+        let (_dir, _lock) = setup();
+        let note = notes::create_note(Some("gone"), "Do not lose").unwrap();
+        app_config::update(|config| { config.context_aliases.insert("incoming".into(), "gone".into()); Ok(()) }).unwrap();
+        let snapshot = paths::data_dir().join("app_session.json");
+        let before = br#"{"openNotes":[{"noteId":"n","contextId":"gone"}],"future":true}"#;
+        std::fs::write(&snapshot, before).unwrap();
+        let path = paths::app_config_path();
+        let config_before = std::fs::read(&path).unwrap();
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        let original = permissions.clone(); permissions.set_readonly(true); std::fs::set_permissions(&path, permissions).unwrap();
+        let result = delete("gone");
+        std::fs::set_permissions(&path, original).unwrap();
+        assert!(result.is_err());
+        assert_eq!(notes::read_note(Some("gone"), &note.id).unwrap().content, note.content);
+        assert_eq!(std::fs::read(snapshot).unwrap(), before);
+        assert_eq!(std::fs::read(path).unwrap(), config_before);
+        assert!(!std::fs::read_dir(paths::data_dir().join("contexts")).unwrap().any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".waypoint-delete-")));
+    }
+
+    #[test]
+    fn deletion_rejects_bad_or_readonly_restart_data_before_losing_any_notes() {
+        let (_dir, _lock) = setup();
+        let note = notes::create_note(Some("gone"), "Still here").unwrap();
+        let snapshot = paths::data_dir().join("app_session.json");
+        std::fs::write(&snapshot, "broken JSON").unwrap();
+        assert!(delete("gone").is_err());
+        assert_eq!(std::fs::read_to_string(&snapshot).unwrap(), "broken JSON");
+        std::fs::write(&snapshot, br#"{"openNotes":[{"contextId":"gone"}]}"#).unwrap();
+        let mut permissions = std::fs::metadata(&snapshot).unwrap().permissions();
+        let original = permissions.clone(); permissions.set_readonly(true); std::fs::set_permissions(&snapshot, permissions).unwrap();
+        let result = delete("gone"); std::fs::set_permissions(&snapshot, original).unwrap();
+        assert!(result.is_err());
+        assert!(notes::note_exists(Some("gone"), &note.id));
+        for invalid in ["../gone", "_global_only_", ".waypoint-delete-test"] { assert!(delete(invalid).is_err()); }
+        #[cfg(windows)]
+        { assert!(delete("GONE").is_err()); assert!(notes::note_exists(Some("gone"), &note.id)); }
+        let file = paths::context_dir("file"); std::fs::write(&file, "keep file").unwrap();
+        assert!(delete("file").is_err());
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "keep file");
     }
 
     #[test]

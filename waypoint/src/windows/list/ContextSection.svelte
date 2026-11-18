@@ -21,6 +21,7 @@
   let showRenameInput = false;
   let newContextName = "";
   let showDeleteConfirm = false;
+  let deleteContextId = "";
   let busy = false;
   let operationError = "";
 
@@ -70,14 +71,16 @@
   }
 
   function deleteCtx() {
+    deleteContextId = contextId;
     showDeleteConfirm = true;
     closeMenu();
   }
 
   async function confirmDelete() {
+    const source = deleteContextId;
     await perform("刪除 context", async () => {
-      await contextApi.delete(contextId);
-      dispatch("deleted", { contextId });
+      await contextApi.delete(source);
+      dispatch("deleted", { contextId: source });
       dispatch("changed"); showDeleteConfirm = false;
     });
   }
@@ -135,7 +138,8 @@
 
 {#if showDeleteConfirm}
   <ConfirmDialog
-    message={`刪除 context "${contextId}" 及其所有筆記？`}
+    message={`刪除 context "${deleteContextId}" 及其所有筆記？`}
+    {busy}
     confirmText="刪除"
     cancelText="取消"
     onConfirm={confirmDelete}

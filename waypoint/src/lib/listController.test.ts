@@ -25,6 +25,38 @@ function setup() {
 }
 
 describe("list coordination", () => {
+  it("a deletion's complete redirect snapshot preserves unrelated renamed editors", async () => {
+    const { api, controller, snapshots, setActive } = setup();
+    await controller.request({ restore: true });
+    api.restore.mockClear(); api.suspend.mockClear();
+    setActive("renamed");
+    await controller.contextDeleted("other", [], { a: "renamed" }, 2);
+    await controller.renamed("a", "obsolete", { a: "obsolete" }, 1);
+    expect(snapshots.at(-1)?.contextId).toBe("renamed");
+    expect(snapshots.at(-1)?.openNotes).toEqual(["local-a"]);
+    expect(api.restore).not.toHaveBeenCalled();
+    expect(api.suspend).not.toHaveBeenCalled();
+  });
+  it("context deletion cancels an older load and never restores deleted ids from stale session data", async () => {
+    const { api, controller, snapshots } = setup();
+    await controller.request({ restore: true });
+    const older = deferred<NoteSummary[]>();
+    api.list.mockImplementationOnce(() => older.promise);
+    const refresh = controller.request({ reload: true, restore: true });
+    await Promise.resolve(); await Promise.resolve();
+    const deletion = controller.contextDeleted("a", ["local-a"], {}, 2);
+    await controller.renamed("a", "obsolete", { a: "obsolete" }, 1);
+    expect(snapshots.at(-1)?.contextId).toBe("a");
+    expect(snapshots.at(-1)?.notes).toEqual([]);
+    expect(snapshots.at(-1)?.openNotes).toEqual([]);
+    expect(snapshots.at(-1)?.openGlobals).toEqual(["global"]);
+    api.restore.mockClear();
+    api.list.mockImplementation(async () => []);
+    older.resolve([{ id: "local-a", contextId: "a", title: "Deleted" }]);
+    await Promise.all([refresh, deletion]);
+    expect(snapshots.at(-1)?.notes).toEqual([]);
+    expect(api.restore.mock.calls).not.toContainEqual(["local-a", "a"]);
+  });
   it("out-of-order rename notifications apply the newest complete redirect map", async () => {
     const { api, controller, setActive, snapshots } = setup();
     await controller.request({ restore: true });

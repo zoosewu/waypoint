@@ -88,6 +88,34 @@ test("loading a note does not rewrite Markdown or mark it as edited", async ({ p
   expect(await page.evaluate(() => (window as any).__saveTest.marks)).toBe(0);
 });
 
+test("context deletion keeps unrelated notes editable and makes a surviving deleted editor readonly", async ({ page }) => {
+  await mockNote(page, false, "editor");
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    await state.callbacks[state.listeners["waypoint://context-deleted"]]({ payload: { contextId: "other", noteIds: ["foreign"] } });
+  });
+  await expect(page.locator(".title-input")).toBeEnabled();
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    await state.callbacks[state.listeners["waypoint://context-deleted"]]({ payload: { contextId: "editor", noteIds: ["x"] } });
+  });
+  await expect(page.locator(".title-input")).toBeDisabled();
+  await expect(page.locator(".tiptap-editor")).toHaveAttribute("contenteditable", "false");
+  await expect(page.getByRole("alert")).toContainText("此 context 已刪除");
+  expect(await page.evaluate(() => (window as any).__saveTest.writes)).toEqual([]);
+});
+
+test("unrelated context deletion applies complete redirects and ignores older rename events", async ({ page }) => {
+  await mockNote(page, false, "editor");
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    await state.callbacks[state.listeners["waypoint://context-deleted"]]({ payload: { contextId: "other", noteIds: [], redirects: { editor: "renamed-editor" }, revision: 2 } });
+    await state.callbacks[state.listeners["waypoint://context-renamed"]]({ payload: { oldId: "editor", newId: "obsolete", redirects: { editor: "obsolete" }, revision: 1 } });
+  });
+  await page.locator(".title-input").fill("Still editable");
+  await expect.poll(() => page.evaluate(() => (window as any).__saveTest.writeContexts.at(-1))).toBe("renamed-editor");
+});
+
 test("slow appearance reads do not block closing and cannot overwrite a newer setting", async ({ page }) => {
   await mockNote(page, false, null, { holdConfig: true });
   await page.evaluate(async () => {

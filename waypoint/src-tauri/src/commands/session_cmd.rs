@@ -7,7 +7,7 @@ pub async fn load_session(app: tauri::AppHandle, context_id: String) -> Result<S
     tauri::async_runtime::spawn_blocking(move || {
         let _access = crate::storage::context_access::read();
         if context_id != "_global_only_" { crate::storage::contexts::validate_id(&context_id)?; }
-        let context_id = app.state::<crate::state::AppState>().resolve_context(Some(&context_id)).unwrap();
+        let context_id = app.state::<crate::state::AppState>().session_key(&context_id);
         session::load_session(&context_id)
     }).await.map_err(|error| WaypointError::Io(error.to_string()))?
 }

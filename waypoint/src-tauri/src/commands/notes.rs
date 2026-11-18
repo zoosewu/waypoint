@@ -27,7 +27,12 @@ pub async fn list_note_summaries(app: AppHandle, context_id: Option<String>) -> 
 
 #[tauri::command]
 pub async fn create_note(app: AppHandle, context_id: Option<String>, title: String) -> Result<Note, WaypointError> {
-    tauri::async_runtime::spawn_blocking(move || with_context(&app, context_id.as_deref(), |context| notes::create_note(context, &title)))
+    tauri::async_runtime::spawn_blocking(move || with_context(&app, context_id.as_deref(), |context| {
+        app.state::<crate::state::AppState>().ensure_context_not_deleting(context)?;
+        let note = notes::create_note(context, &title)?;
+        app.state::<crate::state::AppState>().context_created(context);
+        Ok(note)
+    }))
         .await.map_err(|error| WaypointError::Io(error.to_string()))?
 }
 
@@ -103,7 +108,10 @@ pub async fn duplicate_note(app: AppHandle, src_context_id: Option<String>, src_
         let _access = crate::storage::context_access::read();
         let source = resolve_context(&app, src_context_id.as_deref())?;
         let target = resolve_context(&app, dst_context_id.as_deref())?;
-        notes::duplicate_note(source.as_deref(), &src_note_id, target.as_deref())
+        app.state::<crate::state::AppState>().ensure_context_not_deleting(target.as_deref())?;
+        let note = notes::duplicate_note(source.as_deref(), &src_note_id, target.as_deref())?;
+        app.state::<crate::state::AppState>().context_created(target.as_deref());
+        Ok(note)
     })
         .await.map_err(|error| WaypointError::Io(error.to_string()))?
 }
@@ -117,18 +125,27 @@ pub async fn move_note(app: AppHandle, src_context_id: Option<String>, note_id: 
         let _access = crate::storage::context_access::read();
         let source = resolve_context(&app, src_context_id.as_deref())?;
         let target = resolve_context(&app, dst_context_id.as_deref())?;
-        notes::move_note(source.as_deref(), &note_id, target.as_deref())
+        app.state::<crate::state::AppState>().ensure_context_not_deleting(target.as_deref())?;
+        notes::move_note(source.as_deref(), &note_id, target.as_deref())?;
+        app.state::<crate::state::AppState>().context_created(target.as_deref());
+        Ok(())
     }).await.map_err(|error| WaypointError::Io(error.to_string()))?
 }
 
 #[tauri::command]
 pub async fn get_note_order(app: AppHandle, context_id: Option<String>) -> Result<Vec<String>, WaypointError> {
-    tauri::async_runtime::spawn_blocking(move || with_context(&app, context_id.as_deref(), |context| Ok(crate::storage::note_order::load(context))))
+    tauri::async_runtime::spawn_blocking(move || with_context(&app, context_id.as_deref(), |context| {
+        if context.is_some_and(|id| app.state::<crate::state::AppState>().deleted_contexts.lock().unwrap().contains(id)) { return Ok(vec![]); }
+        Ok(crate::storage::note_order::load(context))
+    }))
         .await.map_err(|error| WaypointError::Io(error.to_string()))?
 }
 
 #[tauri::command]
 pub async fn set_note_order(app: AppHandle, context_id: Option<String>, order: Vec<String>) -> Result<(), WaypointError> {
-    tauri::async_runtime::spawn_blocking(move || with_context(&app, context_id.as_deref(), |context| crate::storage::note_order::save(context, &order)))
+    tauri::async_runtime::spawn_blocking(move || with_context(&app, context_id.as_deref(), |context| {
+        if context.is_some_and(|id| app.state::<crate::state::AppState>().deleted_contexts.lock().unwrap().contains(id)) { return Ok(()); }
+        crate::storage::note_order::save(context, &order)
+    }))
         .await.map_err(|error| WaypointError::Io(error.to_string()))?
 }

@@ -187,6 +187,27 @@ export function createListController(api: Dependencies) {
       snapshot = { ...snapshot, globals: update(snapshot.globals), notes: update(snapshot.notes) };
       publish();
     },
+    contextDeleted(contextId: string, noteIds: string[], redirects?: Record<string, string>, eventRevision?: number) {
+      const fresh = eventRevision === undefined || eventRevision >= renameRevision;
+      if (fresh) {
+        if (eventRevision !== undefined) renameRevision = eventRevision;
+        if (redirects) {
+          renamed.clear(); for (const [id, target] of Object.entries(redirects)) renamed.set(id, target);
+          snapshot = { ...snapshot,
+            contextId: snapshot.contextId === null ? null : renamed.get(snapshot.contextId) ?? snapshot.contextId,
+            notes: snapshot.notes.map(note => note.contextId && renamed.has(note.contextId) ? { ...note, contextId: renamed.get(note.contextId)! } : note),
+          };
+        }
+      }
+      for (const id of noteIds) { closed.add(id); titles.delete(id); }
+      const removed = new Set(noteIds);
+      snapshot = { ...snapshot,
+        notes: snapshot.notes.filter(note => !removed.has(note.id) && (!fresh || note.contextId !== contextId)),
+        openNotes: snapshot.openNotes.filter(id => !removed.has(id)),
+      };
+      publish();
+      return request({ reload: true });
+    },
     opened(id: string, global: boolean) {
       closed.delete(id);
       const field = global ? "openGlobals" : "openNotes";

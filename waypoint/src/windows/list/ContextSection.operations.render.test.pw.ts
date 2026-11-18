@@ -5,6 +5,7 @@ async function mockContexts(page: Page) {
     const state = (window as any).__contextTest = {
       active: "old", failRename: true, failAlias: true, calls: [] as { cmd: string; args: any }[], next: 0,
       callbacks: {} as Record<number, (event: any) => unknown>, listeners: {} as Record<string, number>,
+      failDelete: true, holdDelete: false, releaseDelete: null as (() => void) | null, deleted: [] as string[],
       fire(event: string, payload?: unknown) { return this.callbacks[this.listeners[event]]?.({ payload }); },
     };
     (window as any).__TAURI_INTERNALS__ = {
@@ -14,7 +15,7 @@ async function mockContexts(page: Page) {
         if (cmd === "plugin:event|listen") { state.listeners[args.event] = args.handler; return args.handler; }
         if (cmd === "get_active_context") return state.active;
         if (cmd === "list_contexts") return ["old", "target"];
-        if (cmd === "list_note_summaries") return args.contextId ? [{ id: args.contextId === "target" ? "target-note" : "x", contextId: args.contextId, title: args.contextId === "target" ? "Target note" : "Source note" }] : [];
+        if (cmd === "list_note_summaries") return args.contextId && !state.deleted.includes(args.contextId) ? [{ id: args.contextId === "target" ? "target-note" : "x", contextId: args.contextId, title: args.contextId === "target" ? "Target note" : "Source note" }] : [];
         if (cmd === "load_session") return { openContextNotes: args.contextId === "target" ? ["target-note"] : ["x"], openGlobalNotes: [] };
         if (cmd === "cmd_restore_note_window") return true;
         if (cmd === "rename_context") {
@@ -26,6 +27,12 @@ async function mockContexts(page: Page) {
           if (state.failAlias) throw { InvalidSettings: "Context 對應不可形成循環" };
           state.active = args.toContext;
           void state.fire("waypoint://context-config-changed");
+        }
+        if (cmd === "delete_context") {
+          if (state.holdDelete) await new Promise<void>(resolve => { state.releaseDelete = resolve; });
+          if (state.failDelete) throw { Io: "設定檔唯讀" };
+          state.deleted.push(args.contextId);
+          await state.fire("waypoint://context-deleted", { contextId: args.contextId, noteIds: ["x"] });
         }
         return null;
       },
@@ -69,4 +76,38 @@ test("alias errors remain editable and a successful alias refreshes the active c
   await expect(page.locator(".section-header").filter({ hasText: "target 筆記" })).toBeVisible();
   await expect(page.getByText("Target note", { exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("failed context deletion keeps notes and can be retried", async ({ page }) => {
+  await mockContexts(page);
+  await page.getByRole("button", { name: "刪除此 context", exact: true }).click();
+  await page.getByRole("button", { name: "刪除", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("設定檔唯讀");
+  await expect(page.getByText("Source note", { exact: true })).toBeVisible();
+  await page.evaluate(() => { (window as any).__contextTest.failDelete = false; });
+  await page.locator(".section-header").filter({ hasText: "old 筆記" }).click({ button: "right" });
+  await page.getByRole("button", { name: "刪除此 context", exact: true }).click();
+  await page.getByRole("button", { name: "刪除", exact: true }).click();
+  await expect(page.getByText("Source note", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("pending deletion keeps its confirmed context and does not clear a newly active context", async ({ page }) => {
+  await mockContexts(page);
+  await page.evaluate(() => { const state = (window as any).__contextTest; state.failDelete = false; state.holdDelete = true; });
+  await page.getByRole("button", { name: "刪除此 context", exact: true }).click();
+  await page.getByRole("button", { name: "刪除", exact: true }).click();
+  await expect(page.getByRole("button", { name: "處理中…", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "取消", exact: true })).toBeDisabled();
+  await page.evaluate(async () => {
+    const state = (window as any).__contextTest;
+    state.active = "target";
+    await state.fire("waypoint://active-context-changed", "target");
+  });
+  await expect(page.getByText('刪除 context "old" 及其所有筆記？', { exact: true })).toBeVisible();
+  await expect(page.getByText("Target note", { exact: true })).toBeVisible();
+  await page.evaluate(() => (window as any).__contextTest.releaseDelete());
+  await expect(page.locator(".dialog")).toHaveCount(0);
+  await expect(page.getByText("Target note", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__contextTest.calls.filter((call: any) => call.cmd === "delete_context").map((call: any) => call.args.contextId))).toEqual(["old"]);
 });

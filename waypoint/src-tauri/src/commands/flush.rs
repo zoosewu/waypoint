@@ -118,7 +118,18 @@ pub fn cmd_note_ready(app: AppHandle, window: tauri::WebviewWindow, instance: St
 }
 
 pub async fn flush_notes(app: &AppHandle) -> Result<(), String> {
-    let labels: HashSet<_> = app.webview_windows().into_keys().filter(|label| label.starts_with("note-")).collect();
+    let deleted = app.state::<crate::state::AppState>().deleted_notes.lock().unwrap().clone();
+    let labels: HashSet<_> = app.webview_windows().into_keys().filter(|label| label.strip_prefix("note-").is_some_and(|id| !deleted.contains_key(id))).collect();
+    flush_targets(app, labels, false, None).await
+}
+
+pub async fn flush_context(app: &AppHandle, context: &str) -> Result<(), String> {
+    let ids: Vec<_> = {
+        let _access = crate::storage::context_access::read();
+        app.state::<crate::state::AppState>().open_notes_context.lock().unwrap().iter()
+            .filter(|(_, ctx)| ctx.as_deref() == Some(context)).map(|(id, _)| id.clone()).collect()
+    };
+    let labels = ids.into_iter().map(|id| format!("note-{id}")).filter(|label| app.get_webview_window(label).is_some()).collect();
     flush_targets(app, labels, false, None).await
 }
 

@@ -74,7 +74,11 @@ pub async fn rename_context(app: AppHandle, old_id: String, new_id: String) -> R
     let handle = app.clone();
     let old = old_id.clone(); let new = new_id.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (_access, _) = contexts::rename(&old, &new)?;
+        let (_access, _) = contexts::rename_checked(&old, &new, || {
+            let state = handle.state::<AppState>();
+            state.ensure_context_not_deleting(Some(&old))?;
+            state.ensure_context_not_deleting(Some(&new))
+        })?;
         handle.state::<AppState>().context_renamed(&old, &new);
         Ok::<_, WaypointError>(())
     }).await.map_err(|error| WaypointError::Io(error.to_string()))??;
@@ -91,17 +95,44 @@ pub async fn rename_context(app: AppHandle, old_id: String, new_id: String) -> R
 #[tauri::command]
 pub async fn delete_context(app: AppHandle, context_id: String) -> Result<(), WaypointError> {
     contexts::validate_id(&context_id)?;
-    close_context_windows(&app, &context_id)?;
-    let _access = context_access::write();
-    let path = crate::storage::paths::context_dir(&context_id);
-    if path.exists() { std::fs::remove_dir_all(path)?; }
-    Ok(())
-}
-
-fn close_context_windows(app: &AppHandle, context: &str) -> Result<(), WaypointError> {
-    let ids: Vec<_> = app.state::<AppState>().open_notes_context.lock().unwrap().iter()
-        .filter(|(_, ctx)| ctx.as_deref() == Some(context)).map(|(id, _)| id.clone()).collect();
-    for id in ids { crate::note_close::destroy_saved_note(app, &id).map_err(WaypointError::Io)?; }
+    let handle = app.clone(); let requested = context_id.clone();
+    let _delete = tauri::async_runtime::spawn_blocking(move || {
+        let _access = context_access::write();
+        let state = handle.state::<AppState>();
+        if state.resolve_context(Some(&requested)).as_deref() != Some(requested.as_str()) {
+            return Err(WaypointError::InvalidSettings("Context 已重新命名，請重新整理後再刪除。".into()));
+        }
+        state.begin_context_delete(&requested).ok_or_else(|| WaypointError::InvalidSettings("Context 正在刪除，請稍後重試。".into()))
+    }).await.map_err(|error| WaypointError::Io(error.to_string()))??;
+    crate::commands::flush::flush_context(&app, &context_id).await.map_err(WaypointError::Io)?;
+    let handle = app.clone(); let context = context_id.clone();
+    let (ids, staged, changed) = tauri::async_runtime::spawn_blocking(move || {
+        let (_access, config, staged) = contexts::delete(&context)?;
+        let ids = handle.state::<AppState>().context_deleted(&context);
+        let changed = update_active(&handle, &config);
+        Ok::<_, WaypointError>((ids, staged, changed))
+    }).await.map_err(|error| WaypointError::Io(error.to_string()))??;
+    for id in &ids {
+        if let Err(error) = crate::note_close::destroy_deleted_note(&app, id) {
+            crate::write_log_line(&format!("context deleted but editor close failed ({id}): {error}"));
+        }
+    }
+    let payload = {
+        let _access = context_access::read();
+        let state = app.state::<AppState>();
+        let redirects = state.renamed_contexts.lock().unwrap().clone();
+        let revision = state.context_revision.load(std::sync::atomic::Ordering::SeqCst);
+        serde_json::json!({ "contextId": context_id, "noteIds": ids, "redirects": redirects, "revision": revision })
+    };
+    let _ = app.emit("waypoint://context-deleted", payload);
+    notify_config(&app, changed);
+    if let Some(path) = staged {
+        if let Err(error) = tauri::async_runtime::spawn_blocking(move || {
+            if let Err(error) = contexts::purge_deleted(&path) {
+                crate::write_log_line(&format!("deleted context cleanup incomplete at {}: {error}", path.display()));
+            }
+        }).await { crate::write_log_line(&format!("deleted context cleanup worker failed: {error}")); }
+    }
     Ok(())
 }
 

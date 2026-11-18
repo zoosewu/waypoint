@@ -175,6 +175,17 @@
     await Promise.all([
       subscribe<Flush>("waypoint://flush-and-save-now", handleFlush, `note-${noteId}`),
       subscribe<string>("waypoint://note-close-failed", payload => { setClosing(false); saveError = `無法關閉：${payload}`; }, `note-${noteId}`),
+      subscribe<{ contextId: string; noteIds: string[]; redirects?: Record<string, string>; revision?: number }>("waypoint://context-deleted", payload => {
+        if (payload.revision !== undefined && payload.revision > renameRevision) {
+          renameRevision = payload.revision;
+          if (payload.redirects) redirects = payload.redirects;
+          contextId = resolveContext(contextId);
+          if (note) note = { ...note, contextId };
+        }
+        if (!payload.noteIds.includes(noteId)) return;
+        setClosing(true);
+        saveError = "此 context 已刪除，請關閉此筆記視窗。";
+      }),
       subscribe<{ oldId: string; newId: string; redirects?: Record<string, string>; revision?: number }>("waypoint://context-renamed", payload => {
         if (payload.revision !== undefined && payload.revision <= renameRevision) return;
         if (payload.revision !== undefined) renameRevision = payload.revision;
