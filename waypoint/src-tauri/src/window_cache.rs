@@ -1,6 +1,6 @@
 use std::collections::{HashSet, VecDeque};
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct WindowCache {
     hidden: VecDeque<(String, String)>,
     evicting: HashSet<String>,
@@ -23,6 +23,11 @@ impl WindowCache {
             evictions.push(id);
         }
         evictions
+    }
+
+    pub fn planned_evictions(&self, targets: &std::collections::BTreeMap<String, String>) -> Vec<String> {
+        let mut plan = self.clone();
+        targets.iter().flat_map(|(id, ctx)| plan.suspend(id.clone(), ctx.clone())).collect()
     }
 
     pub fn closed(&mut self, id: &str) -> bool {
@@ -61,5 +66,16 @@ mod tests {
         cache.forget("1");
         assert!(!cache.is_hidden("1"));
         assert!(cache.suspend("9".into(), "b".into()).is_empty());
+    }
+
+    #[test]
+    fn planning_flushes_only_entries_that_would_be_evicted_without_mutating_cache() {
+        let mut cache = WindowCache::default();
+        cache.suspend("old".into(), "a".into());
+        cache.suspend("recent".into(), "b".into());
+        let targets = [("new".into(), "c".into())].into_iter().collect();
+        assert_eq!(cache.planned_evictions(&targets), vec!["old"]);
+        assert!(cache.is_hidden("old"));
+        assert!(!cache.is_hidden("new"));
     }
 }

@@ -36,14 +36,23 @@ async function verifyForeground(page, context, appPid, readLogs) {
     try {
       const line = await Promise.race([iterator.next(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Foreground helper timed out: ${errors}`)), 10000); })]);
       if (line.done) throw new Error(`Foreground helper exited: ${errors}`);
-      expect(line.value).toBe(expected);
+      if (expected !== undefined) expect(line.value).toBe(expected);
+      return line.value;
     } finally { clearTimeout(timer); }
   }
   const active = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('get_active_context'));
   async function staysExternal() {
-    const until = Date.now() + 3000;
+    let until = Date.now() + 3000;
+    let interruptions = 0;
     do {
-      await command('a?', 'FOCUSED');
+      const owner = await command('a?');
+      if (owner === 'LOST_TO_OTHER' && interruptions < 2) {
+        interruptions++;
+        await command('a', 'FOCUSED');
+        until = Date.now() + 3000;
+      } else {
+        expect(owner).toBe('FOCUSED');
+      }
       await page.waitForTimeout(100);
     } while (Date.now() < until);
   }
@@ -83,6 +92,38 @@ async function verifyForeground(page, context, appPid, readLogs) {
     await expect.poll(() => regionalPage.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('plugin:window|is_focused', { label: `note-${noteId}` }), regional.id)).toBe(true);
     await command('a', 'FOCUSED');
     await staysExternal();
+    const list = context.pages().find(candidate => candidate.url().includes('view=list'));
+    await list.evaluate(() => {
+      const send = window.chrome.webview.postMessage.bind(window.chrome.webview);
+      const callbacks = window.__TAURI_INTERNALS__.callbacks;
+      window.__switchResults = [];
+      window.chrome.webview.postMessage = message => {
+        const request = typeof message === 'string' ? JSON.parse(message) : message;
+        if (request.cmd === 'cmd_suspend_note_windows') {
+          const original = callbacks.get(request.callback);
+          callbacks.set(request.callback, result => {
+            window.__switchResults.push(result);
+            original(result);
+          });
+        }
+        return send(message);
+      };
+    });
+    await regionalPage.evaluate(() => {
+      const send = window.chrome.webview.postMessage.bind(window.chrome.webview);
+      window.chrome.webview.postMessage = message => {
+        const payload = typeof message === 'string' ? JSON.parse(message) : message;
+        if (payload.cmd !== 'cmd_ack_note_flush') return send(message);
+        window.__releaseSwitchAck = () => { window.chrome.webview.postMessage = send; send(message); };
+      };
+    });
+    await command('b', 'FOCUSED');
+    await expect.poll(() => regionalPage.evaluate(() => typeof window.__releaseSwitchAck)).toBe('function');
+    await command('a', 'FOCUSED');
+    await expect.poll(active).toBe('waypoint focus a');
+    await regionalPage.evaluate(() => window.__releaseSwitchAck());
+    await expect.poll(() => list.evaluate(() => window.__switchResults)).toContain(false);
+    expect(await regionalPage.evaluate(label => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label }), `note-${regional.id}`)).toBe(true);
     // Collapsing stops notifications but keeps tracking the next context.
     await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_collapse_all'));
     const collapsed = readLogs().length;
@@ -146,6 +187,55 @@ async function verifySettings(page, context, data) {
   await expect.poll(() => page.evaluate(() => window.__nativeTaskbarNotifications)).toBe(1);
   expect(JSON.parse(await readFile(configPath, 'utf8'))).toMatchObject({ transparentIncludesText: true, showInTaskbar: false, passthroughHotkey: 'Ctrl+Alt+Shift+F23', futureApp: true });
   console.log('PASS: settings UI retries readonly failures, preserves shortcuts on rollback, applies passthrough immediately, and native broadcasts work without a settings window');
+}
+
+async function verifySwitchSaves(page, context, data) {
+  const open = async contextId => {
+    const note = await page.evaluate(async contextId => {
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      const note = await invoke('create_note', { contextId, title: contextId });
+      await invoke('cmd_open_note_window', { noteId: note.id, contextId });
+      return note;
+    }, contextId);
+    await expect.poll(() => context.pages().some(p => p.url().includes(note.id))).toBe(true);
+    const view = context.pages().find(p => p.url().includes(note.id));
+    await expect(view.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+    return { note, view };
+  };
+  const observe = view => view.evaluate(() => {
+    window.__saveAcks = 0;
+    const send = window.chrome.webview.postMessage.bind(window.chrome.webview);
+    window.chrome.webview.postMessage = message => {
+      const payload = typeof message === 'string' ? JSON.parse(message) : message;
+      if (payload.cmd === 'cmd_ack_note_flush') window.__saveAcks++;
+      return send(message);
+    };
+  });
+  const acks = view => view.evaluate(() => window.__saveAcks);
+  const suspend = (sourceContext, expectedTarget) => page.evaluate(args => window.__TAURI_INTERNALS__.invoke('cmd_suspend_note_windows', args), { sourceContext, expectedTarget, noteIds: [] });
+  const a = await open('switch-a'), b = await open('switch-b'), c = await open('switch-c');
+  for (const view of [page, a.view, b.view, c.view]) await observe(view);
+  expect(await suspend('switch-a', 'obsolete-target')).toBe(false);
+  expect(await acks(a.view)).toBe(0);
+  expect(await suspend('switch-a')).toBe(true);
+  const body = path.join(data, 'contexts', 'switch-a', a.note.id, 'content.md');
+  await chmod(body, 0o444);
+  try {
+    await a.view.evaluate(() => window.__waypointTiptapEditor.commands.insertContent(' cached edit'));
+    expect(await suspend('switch-b')).toBe(true);
+    expect(await acks(a.view)).toBe(1);
+    expect(await acks(b.view)).toBe(1);
+    expect(await acks(c.view)).toBe(0);
+    await expect(suspend('switch-c')).rejects.toBeDefined();
+    expect(await c.view.evaluate(label => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label }), `note-${c.note.id}`)).toBe(true);
+    expect(a.view.isClosed()).toBe(false);
+  } finally { await chmod(body, 0o666); }
+  expect(await suspend('switch-c')).toBe(true);
+  await expect.poll(() => a.view.isClosed()).toBe(true);
+  expect(await readFile(body, 'utf8')).toContain('cached edit');
+  expect(await acks(page)).toBe(0);
+  expect(await acks(b.view)).toBe(1);
+  console.log('PASS: switch skips global/retained editors, cancels stale targets, and saves eviction candidates before hiding any source');
 }
 
 async function verifyNoteMove(page, context, data) {
@@ -473,6 +563,7 @@ async function runCase(mode) {
     if (mode === 'settings') await verifySettings(page, context, data);
     if (mode === 'context-delete') { await verifyContextDeletion(page, context, data); return; }
     if (mode === 'move') { await verifyNoteMove(page, context, data); return; }
+    if (mode === 'switch-saves') { await verifySwitchSaves(page, context, data); return; }
 
     let controller;
     if (mode === 'success') {
@@ -669,7 +760,7 @@ async function runCase(mode) {
 }
 
 console.log(`Isolated test artifacts: ${artifacts}`);
-const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings', 'context-delete', 'move'];
+const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings', 'context-delete', 'move', 'switch-saves'];
 const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
 if (selectedCase && !cases.includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
 for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);

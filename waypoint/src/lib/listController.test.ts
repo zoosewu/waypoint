@@ -14,8 +14,7 @@ function setup() {
     getActive: vi.fn(async () => active),
     list: vi.fn(async (context: string | null): Promise<NoteSummary[]> => [{ id: context ?? "global", contextId: context, title: context ?? "Global" }]),
     loadSession: vi.fn(async (context: string) => ({ openContextNotes: [`local-${context}`], openGlobalNotes: ["global"] })),
-    saveSession: vi.fn(async () => {}),
-    suspend: vi.fn(async (..._args: unknown[]) => {}),
+    suspend: vi.fn(async (..._args: unknown[]) => true),
     restore: vi.fn(async (_id: string, _context: string | null) => true),
     publish: vi.fn((snapshot: ListSnapshot) => { snapshots.push(snapshot); }),
     error: vi.fn(), settled: vi.fn(),
@@ -94,7 +93,7 @@ describe("list coordination", () => {
     expect(api.restore).not.toHaveBeenCalled();
     expect(api.list).not.toHaveBeenCalled();
     setActive("b"); await controller.request();
-    expect(api.suspend).toHaveBeenCalledWith(["local-a"], "a", false);
+    expect(api.suspend).toHaveBeenCalledWith(["local-a"], "a", false, "b");
     expect(api.restore.mock.calls).toEqual([["local-b", "b"]]);
     expect(api.list.mock.calls).toEqual([["b"]]);
   });
@@ -130,7 +129,7 @@ describe("list coordination", () => {
     const { api, controller, setActive, snapshots } = setup();
     await controller.request({ restore: true });
     const gate = deferred<void>();
-    api.suspend.mockImplementationOnce(async () => gate.promise);
+    api.suspend.mockImplementationOnce(async () => { await gate.promise; return true; });
     setActive("b"); const switching = controller.request();
     await vi.waitFor(() => expect(api.suspend).toHaveBeenCalled());
     setActive("a"); void controller.request(); gate.resolve();
@@ -138,6 +137,17 @@ describe("list coordination", () => {
     expect(snapshots.at(-1)?.contextId).toBe("a");
     expect(api.restore.mock.calls.filter(([id]) => id === "local-a")).toHaveLength(2);
     expect(api.restore.mock.calls.some(([id]) => id === "local-b")).toBe(false);
+  });
+
+  it("keeps A's editor when native cancels an obsolete switch before hiding it", async () => {
+    const { api, controller, setActive, snapshots } = setup();
+    await controller.request({ restore: true });
+    api.restore.mockClear();
+    api.suspend.mockImplementationOnce(async () => { setActive("a"); return false; });
+    setActive("b");
+    await controller.request();
+    expect(api.restore).not.toHaveBeenCalled();
+    expect(snapshots.at(-1)?.openNotes).toEqual(["local-a"]);
   });
 
   it("prevents late restores and publishes after collapse or component teardown", async () => {
@@ -178,7 +188,6 @@ describe("list coordination", () => {
     await controller.request({ reload: true });
     expect(api.restore.mock.calls.filter(([id]) => id === "first")).toHaveLength(1);
     setActive("b"); await controller.request();
-    expect(api.saveSession).not.toHaveBeenCalled();
-    expect(api.suspend).toHaveBeenCalledWith(["first"], "a", true);
+    expect(api.suspend).toHaveBeenCalledWith(["first"], "a", true, "b");
   });
 });

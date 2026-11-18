@@ -146,6 +146,7 @@ pub async fn rename_open_note(app: &AppHandle, label: String, title: String) -> 
 }
 
 async fn flush_targets(app: &AppHandle, labels: HashSet<String>, closing: bool, title: Option<String>) -> Result<(), String> {
+    if labels.is_empty() { return Ok(()); }
     let id = uuid::Uuid::new_v4().to_string();
     let requests = app.state::<FlushRequests>();
     let (receiver, events) = requests.begin(id.clone(), labels, closing, title);
@@ -156,6 +157,11 @@ async fn flush_targets(app: &AppHandle, labels: HashSet<String>, closing: bool, 
     }).await.map_err(|error| error.to_string());
     requests.remove(&id);
     result?
+}
+
+pub async fn flush_note_ids(app: &AppHandle, ids: &HashSet<String>) -> Result<(), String> {
+    let labels = ids.iter().map(|id| format!("note-{id}")).collect();
+    flush_targets(app, labels, false, None).await
 }
 
 #[tauri::command]

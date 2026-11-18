@@ -36,7 +36,8 @@ test("context switches preserve global windows and ignore duplicate events", asy
   expect(calls.filter(call => call.cmd === "cmd_suspend_note_windows").map(call => call.args.noteIds)).toEqual([["local-a"]]);
   expect(calls.some(call => call.cmd === "cmd_close_note_window")).toBe(false);
   expect(calls.filter(call => call.cmd === "cmd_restore_note_window").map(call => call.args.noteId)).toEqual(["local-b"]);
-  expect(calls.find(call => call.cmd === "save_session")?.args.sess.openGlobalNotes).toEqual(["global"]);
+  expect(calls.some(call => call.cmd === "save_session")).toBe(false);
+  expect(calls.find(call => call.cmd === "cmd_suspend_note_windows")?.args).toMatchObject({ sourceContext: "a", expectedTarget: "b" });
   await page.evaluate(async () => {
     const state = (window as any).__switchTest;
     state.calls = [];

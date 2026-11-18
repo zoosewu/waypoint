@@ -1,4 +1,5 @@
 use crate::state::AppState;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -401,8 +402,13 @@ pub async fn cmd_restore_note_window(app: AppHandle, note_id: String, context_id
     build_note_window(&app, &note_id, context_id.as_deref(), false).map_err(|error| error.to_string())?;
     // The detector or a collapse can change state while native creation is in progress.
     if !allowed() {
-        if let Some(context) = context_id {
-            suspend_saved_note(&app, note_id, context)?;
+        if let Some(context) = context_id.as_ref() {
+            let target = BTreeMap::from([(note_id.clone(), context.clone())]);
+            let evictions = state.window_cache.lock().unwrap().planned_evictions(&target);
+            let saved = evictions.into_iter().chain([note_id.clone()]).collect();
+            crate::commands::flush::flush_note_ids(&app, &saved).await?;
+            if allowed() { return Ok(true); }
+            suspend_saved_note(&app, note_id, context.clone(), &saved)?;
         } else if let Some(win) = app.get_webview_window(&format!("note-{note_id}")) {
             win.hide().map_err(|error| error.to_string())?;
         }
@@ -429,38 +435,61 @@ pub async fn cmd_close_note_window(app: AppHandle, note_id: String, instance: Op
     crate::note_close::close_note(app, note_id).await
 }
 
-/// Suspend editors only after all webviews confirm their pending writes completed.
 #[tauri::command]
-pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, source_context: Option<String>, preserve_session: Option<bool>) -> Result<(), String> {
-    crate::commands::flush::flush_notes(&app).await?;
+pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, source_context: Option<String>, preserve_session: Option<bool>, expected_target: Option<String>) -> Result<bool, String> {
     let state = app.state::<AppState>();
-    if !state.active_mode.load(Ordering::SeqCst) { return Err("Waypoint 已收起，取消切換。".into()); }
-    let mut ids: std::collections::HashSet<_> = note_ids.into_iter().collect();
-    if let Some(context) = source_context {
-        let context = {
+    let still_current = || -> Result<bool, String> {
+        if !state.active_mode.load(Ordering::SeqCst) { return Err("Waypoint 已收起，取消切換。".into()); }
+        Ok(expected_target.as_deref().is_none_or(|target| {
+            state.active_context_id.lock().unwrap().as_deref().unwrap_or("_global_only_") == target
+        }))
+    };
+    // Older callers use an empty, context-free request as a full save barrier.
+    if expected_target.is_none() && source_context.is_none() && note_ids.is_empty() {
+        crate::commands::flush::flush_notes(&app).await?;
+        return still_current();
+    }
+    let explicit: HashSet<_> = note_ids.into_iter().collect();
+    let mut saved = HashSet::new();
+    let targets = loop {
+        if !still_current()? { return Ok(false); }
+        let candidates: BTreeMap<_, _> = {
             let _access = crate::storage::context_access::read();
-            state.resolve_context(Some(&context)).unwrap()
+            let source = state.resolve_context(source_context.as_deref());
+            state.open_notes_context.lock().unwrap().iter().filter_map(|(id, ctx)| {
+                let ctx = ctx.as_ref()?;
+                let matches = match &source {
+                    Some(source) => ctx == source,
+                    None => explicit.contains(id),
+                };
+                matches.then(|| (id.clone(), ctx.clone()))
+            }).collect()
         };
-        // Capture again after flushing: a note may have opened while JS awaited saves.
-        if preserve_session != Some(true) {
-            crate::session_capture::save_visible(&app, Some(&context)).map_err(|error| error.to_string())?;
-        }
-        let candidates: Vec<_> = state.open_notes_context.lock().unwrap().iter()
-            .filter(|(_, ctx)| ctx.as_deref() == Some(&context)).map(|(id, _)| id.clone()).collect();
-        for id in candidates {
-            if app.get_webview_window(&format!("note-{id}")).is_some_and(|win| win.is_visible().unwrap_or(false)) { ids.insert(id); }
-        }
+        let targets: BTreeMap<_, _> = candidates.into_iter().filter(|(id, _)| {
+            app.get_webview_window(&format!("note-{id}")).is_some_and(|win| win.is_visible().unwrap_or(false))
+        }).collect();
+        let evictions = state.window_cache.lock().unwrap().planned_evictions(&targets);
+        let pending: HashSet<_> = targets.keys().cloned().chain(evictions).filter(|id| !saved.contains(id)).collect();
+        if pending.is_empty() { break targets; }
+        let result = crate::commands::flush::flush_note_ids(&app, &pending).await;
+        if !still_current()? { return Ok(false); }
+        result?;
+        saved.extend(pending);
+    };
+    if preserve_session != Some(true) && (source_context.is_some() || expected_target.is_some()) {
+        crate::session_capture::save_visible(&app, Some(source_context.as_deref().unwrap_or("_global_only_"))).map_err(|error| error.to_string())?;
     }
-    for id in ids {
-        let context = state.open_notes_context.lock().unwrap().get(&id).cloned().flatten();
-        let Some(context) = context else { continue }; // Global editors stay visible.
-        suspend_saved_note(&app, id, context)?;
+    if !still_current()? { return Ok(false); }
+    if !targets.is_empty() {
+        for (id, context) in targets {
+            suspend_saved_note(&app, id, context, &saved)?;
+        }
+        crate::taskbar::refresh_taskbar_visibility(&app);
     }
-    crate::taskbar::refresh_taskbar_visibility(&app);
-    Ok(())
+    Ok(true)
 }
 
-fn suspend_saved_note(app: &AppHandle, id: String, context: String) -> Result<(), String> {
+fn suspend_saved_note(app: &AppHandle, id: String, context: String, saved: &HashSet<String>) -> Result<(), String> {
     let state = app.state::<AppState>();
     let Some(win) = app.get_webview_window(&format!("note-{id}")) else { return Ok(()) };
     save_geometry_to_settings(&win, &id);
@@ -473,12 +502,14 @@ fn suspend_saved_note(app: &AppHandle, id: String, context: String) -> Result<()
     let mut close_error = None;
     for evicted in evictions {
         if let Some(old) = app.get_webview_window(&format!("note-{evicted}")) {
-            if let Err(error) = old.destroy() {
+            let confirmed = saved.contains(&evicted);
+            let result = if confirmed { old.destroy() } else { Ok(()) };
+            if !confirmed || result.is_err() {
                 let context = state.open_notes_context.lock().unwrap().get(&evicted).cloned().flatten();
                 if let Some(context) = context {
                     state.window_cache.lock().unwrap().cancel_eviction(&evicted, context);
                 }
-                close_error = Some(error.to_string());
+                if let Err(error) = result { close_error = Some(error.to_string()); }
             }
         } else {
             state.window_cache.lock().unwrap().closed(&evicted);

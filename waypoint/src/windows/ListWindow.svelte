@@ -21,7 +21,6 @@
     getActive: contextApi.getActive,
     list: notesApi.list,
     loadSession: sessionApi.load,
-    saveSession: sessionApi.save,
     suspend: windowsApi.suspendNotes,
     restore: windowsApi.restoreNote,
     publish(snapshot) {
