@@ -184,33 +184,32 @@ pub fn reregister_passthrough_hotkey(app: &AppHandle, old_hotkey: &str, new_hotk
     Ok(())
 }
 
-/// 強制 raise 視窗到最上層 + 拿到焦點。
-///
-/// KDE/GNOME 的 focus stealing prevention 會擋掉一般 set_focus，
-/// 解法是 toggle always_on_top（off→on，bump _NET_WM_USER_TIME）後 set_focus。
-/// 但在 Steam Deck KDE Plasma 上單次 toggle 之後 KWin 還是會延遲幾秒才真的 raise（v0.2.32 user 回報「叫出後不立刻置頂」）。
-/// 多 spawn 一個 thread 在 120ms / 350ms 再各做一次，覆蓋 KWin focus-stealing-prevention 的 grace window，
-/// 同時也涵蓋使用者剛切到別的 app 之後立刻按 hotkey 的情境。
-fn force_raise(win: &tauri::WebviewWindow) {
-    // 立即一次：先 off 再 on 才會被 X11/KDE 視為新事件
+/// A deliberate focus request. Avoid clearing topmost or scheduling later focus
+/// on Windows/macOS: the user may already have returned to another application.
+pub(crate) fn raise_once(win: &tauri::WebviewWindow) {
+    let _ = win.unminimize();
+    // Retain the Linux/KDE workaround, where changing the topmost state helps
+    // focus-stealing prevention recognize the user's request.
+    #[cfg(target_os = "linux")]
     let _ = win.set_always_on_top(false);
     let _ = win.set_always_on_top(true);
     let _ = win.set_focus();
-    let win_clone = win.clone();
-    std::thread::spawn(move || {
-        // Steam Deck KDE Plasma 上 120/350ms 還是不夠覆蓋 KWin focus-stealing
-        // grace window，使用者回報「叫出後常常不立刻在最上層」。延長到 700/1500ms。
-        // 多一次 unminimize 也補上：KWin 某些狀況把 hidden window 視為 minimized，
-        // set_always_on_top + set_focus 不會 raise。
-        for delay_ms in [120u64, 350u64, 700u64, 1500u64] {
-            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-            if !win_clone.is_visible().unwrap_or(false) { break; }
-            let _ = win_clone.unminimize();
-            let _ = win_clone.set_always_on_top(false);
-            let _ = win_clone.set_always_on_top(true);
-            let _ = win_clone.set_focus();
-        }
-    });
+}
+
+fn force_raise(win: &tauri::WebviewWindow) {
+    raise_once(win);
+    #[cfg(target_os = "linux")]
+    {
+        let win_clone = win.clone();
+        std::thread::spawn(move || {
+            // Preserve the KDE focus-stealing grace-period workaround.
+            for delay_ms in [120u64, 350u64, 700u64, 1500u64] {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                if !win_clone.is_visible().unwrap_or(false) { break; }
+                raise_once(&win_clone);
+            }
+        });
+    }
 }
 
 pub fn open_list_window(app: &AppHandle) -> tauri::Result<()> {

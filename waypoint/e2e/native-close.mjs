@@ -23,7 +23,7 @@ async function freePort() {
   return port;
 }
 
-async function verifyForeground(page, appPid, readLogs) {
+async function verifyForeground(page, context, appPid, readLogs) {
   const helper = spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'e2e/native-foreground-window.ps1'), '-TargetProcessId', String(appPid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   let errors = '';
   helper.stdin.on('error', () => {});
@@ -40,6 +40,13 @@ async function verifyForeground(page, appPid, readLogs) {
     } finally { clearTimeout(timer); }
   }
   const active = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('get_active_context'));
+  async function staysExternal() {
+    const until = Date.now() + 3000;
+    do {
+      await command('a?', 'FOCUSED');
+      await page.waitForTimeout(100);
+    } while (Date.now() < until);
+  }
   try {
     await command(null, 'READY');
     expect(readLogs()).toContain('foreground wakeup: WinEventHook installed');
@@ -53,20 +60,39 @@ async function verifyForeground(page, appPid, readLogs) {
     await expect.poll(active).toBe('waypoint focus renamed');
     expect(readLogs()).toContain('active-context-changed: emit ctx_id=waypoint focus renamed source=poll');
     // Own WebView focus retains the last external context.
-    await command('own', 'FOCUSED');
+    // Exercise the app's own explicit-open path; the helper only observes its
+    // native foreground HWND and does not force focus across processes.
+    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: 'native-close-note', contextId: null }));
+    await expect(async () => { await command('own', 'FOCUSED'); }).toPass({ timeout: 1500 });
     // Observe more than two fallback polls to detect accidental self switching.
     await page.waitForTimeout(450);
     expect(await active()).toBe('waypoint focus renamed');
+    await command('a', 'FOCUSED');
+    await expect.poll(active).toBe('waypoint focus a');
+    // Covers all old cumulative focus retries (120+350+700+1500 = 2670ms).
+    await staysExternal();
+
+    const regional = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'waypoint focus a', title: 'Focus return' }));
+    await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), regional);
+    await expect.poll(() => context.pages().some(candidate => candidate.url().includes(regional.id))).toBe(true);
+    const regionalPage = context.pages().find(candidate => candidate.url().includes(regional.id));
+    await expect(regionalPage.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+    await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_mark_note_edited', { noteId }), regional.id);
+    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_toggle_passthrough_global'));
+    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_toggle_passthrough_global'));
+    await expect.poll(() => regionalPage.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('plugin:window|is_focused', { label: `note-${noteId}` }), regional.id)).toBe(true);
+    await command('a', 'FOCUSED');
+    await staysExternal();
     // Collapsing stops notifications but keeps tracking the next context.
     await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_collapse_all'));
     const collapsed = readLogs().length;
-    await command('a', 'FOCUSED');
-    await expect.poll(active).toBe('waypoint focus a');
-    await expect.poll(() => readLogs().slice(collapsed)).toContain('active-context-changed: SKIP (inactive) ctx_id=waypoint focus a');
+    await command('b', 'FOCUSED');
+    await expect.poll(active).toBe('waypoint focus renamed');
+    await expect.poll(() => readLogs().slice(collapsed)).toContain('active-context-changed: SKIP (inactive) ctx_id=waypoint focus renamed');
     expect(readLogs().slice(collapsed)).not.toContain('active-context-changed: emit');
     expect(readLogs()).not.toContain('heartbeat');
     expect(readLogs()).not.toContain('title=');
-    console.log('PASS: native foreground events switch contexts; title polling, own focus, inactive tracking, and quiet diagnostics remain correct');
+    console.log('PASS: native foreground events, title polling, explicit open, passthrough focus return, no delayed focus theft, inactive tracking, and quiet diagnostics');
   } finally {
     helper.stdin.end('stop\n');
     lines.close();
@@ -298,7 +324,7 @@ async function runCase(mode) {
 
     if (mode === 'foreground') {
       await expect.poll(() => context.pages().some(candidate => candidate.url().includes('view=list'))).toBe(true);
-      await verifyForeground(page, app.pid, () => logs);
+      await verifyForeground(page, context, app.pid, () => logs);
       return;
     }
     if (mode === 'settings') await verifySettings(page, context, data);

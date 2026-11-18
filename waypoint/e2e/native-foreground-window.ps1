@@ -13,8 +13,6 @@ public static class WaypointForegroundTest {
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
-    delegate bool Callback(IntPtr hwnd, IntPtr param);
-    [DllImport("user32.dll")] static extern bool EnumWindows(Callback callback, IntPtr param);
     [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint WindowProcess(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
     static void Focus(IntPtr handle) {
@@ -25,15 +23,16 @@ public static class WaypointForegroundTest {
         finally { if (attached) AttachThreadInput(current, foreground, false); }
         Console.WriteLine(GetForegroundWindow() == handle ? "FOCUSED" : "DENIED");
     }
-    static void FocusOwn(uint target) {
-        IntPtr found = IntPtr.Zero;
-        EnumWindows((hwnd, param) => {
-            uint pid; WindowProcess(hwnd, out pid);
-            var title = new StringBuilder(256); GetWindowText(hwnd, title, title.Capacity);
-            if (pid == target && title.ToString() == "Waypoint Note") { found = hwnd; return false; }
-            return true;
-        }, IntPtr.Zero);
-        if (found == IntPtr.Zero) Console.WriteLine("NOTFOUND"); else Focus(found);
+    static void CheckOwn(uint target) {
+        IntPtr current = GetForegroundWindow();
+        uint pid; WindowProcess(current, out pid);
+        var title = new StringBuilder(256); GetWindowText(current, title, title.Capacity);
+        Console.WriteLine(pid == target && title.ToString() == "Waypoint Note" ? "FOCUSED" : "DENIED");
+    }
+    static void CheckExternal(IntPtr handle, uint target) {
+        IntPtr current = GetForegroundWindow();
+        uint pid; WindowProcess(current, out pid);
+        Console.WriteLine(current == handle ? "FOCUSED" : pid == target ? "LOST_TO_WAYPOINT" : "LOST_TO_OTHER");
     }
     public static void Run(uint target) {
         var a = new Form { Text = "Waypoint Focus A", Width = 260, Height = 100, Left = 60, Top = 60, StartPosition = FormStartPosition.Manual };
@@ -46,7 +45,8 @@ public static class WaypointForegroundTest {
             if (value == null || value == "stop") { Application.ExitThread(); return; }
             if (value == "a") Focus(a.Handle);
             else if (value == "b") Focus(b.Handle);
-            else if (value == "own") FocusOwn(target);
+            else if (value == "own") CheckOwn(target);
+            else if (value == "a?") CheckExternal(a.Handle, target);
             else if (value == "title") { b.Text = "Waypoint Focus Renamed"; Console.WriteLine("RENAMED"); }
             command = Task.Run(() => Console.ReadLine());
         };
