@@ -34,19 +34,42 @@ async function measureEditBursts(page, data) {
       editor.commands.setTextSelection(editor.state.doc.content.size - 1);
       await flush();
       const original = editor.getMarkdown;
+      const channel = window.chrome.webview;
+      const post = channel.postMessage;
+      const callbacks = window.__TAURI_INTERNALS__.callbacks;
+      const marks = {};
+      let geometryQueries = 0;
+      channel.postMessage = function(message) {
+        const request = typeof message === 'string' ? JSON.parse(message) : message;
+        if (request.cmd === 'save_content') {
+          marks.write = performance.now();
+          const complete = callbacks.get(request.callback);
+          callbacks.set(request.callback, result => { marks.written = performance.now(); complete(result); });
+        }
+        if (['plugin:window|outer_position', 'plugin:window|outer_size', 'plugin:window|scale_factor'].includes(request.cmd)) geometryQueries++;
+        if (request.cmd === 'cmd_ack_note_flush') marks.ack = performance.now();
+        return post.call(this, message);
+      };
       let calls = 0;
       editor.getMarkdown = () => { calls++; return original.call(editor); };
       try {
         const start = performance.now();
         const marker = String(round).repeat(32);
         for (const char of marker) editor.commands.insertContent(char);
-        const typingMs = performance.now() - start;
+        const typed = performance.now();
+        const typingMs = typed - start;
         const typingSerializations = calls;
         await flush();
-        return { marker, typingMs, totalMs: performance.now() - start, typingSerializations, totalSerializations: calls };
-      } finally { editor.getMarkdown = original; }
+        const end = performance.now();
+        return { marker, typingMs, totalMs: end - start, typingSerializations, totalSerializations: calls, geometryQueries,
+          beforeWriteMs: marks.write - typed, writeRoundTripMs: marks.written - marks.write,
+          afterWriteToAckMs: marks.ack - marks.written, ackToReturnMs: end - marks.ack };
+      } finally { editor.getMarkdown = original; channel.postMessage = post; }
     }, round);
     expect(await readFile(path.join(data, 'global', 'native-close-note', 'content.md'), 'utf8')).toContain(sample.marker);
+    for (const value of [sample.beforeWriteMs, sample.writeRoundTripMs, sample.afterWriteToAckMs, sample.ackToReturnMs]) {
+      expect(Number.isFinite(value)).toBe(true);
+    }
     if (round > 0) samples.push(sample);
   }
   await writeFile(path.join(data, 'edit-bursts.json'), JSON.stringify(samples, null, 2));
@@ -691,6 +714,15 @@ async function runCase(mode) {
 
     let controller;
     if (mode === 'success') {
+      const readBounds = async () => JSON.parse(await readFile(path.join(noteDir, 'settings.json'), 'utf8')).windowBounds;
+      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_suspend_note_windows', { noteIds: [] }));
+      const originalBounds = await readBounds();
+      const maximize = page.getByTitle('最大化／還原', { exact: true });
+      await maximize.click();
+      await expect.poll(async () => (await readBounds()).width).not.toBe(originalBounds.width);
+      await maximize.click();
+      await expect.poll(readBounds).toEqual(originalBounds);
+      console.log('PASS: native maximize and restore persist updated bounds after the first capture');
       const summaries = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_note_summaries', { contextId: null }));
       expect(summaries).toEqual([{ id, contextId: null, title: 'Original' }]);
       console.log('PASS: native list summary contains only identity, context, and title');

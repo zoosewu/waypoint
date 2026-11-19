@@ -77,6 +77,8 @@ npm run test:native-close
 
 設定 `$env:WAYPOINT_NATIVE_CASE='edit-burst'` 後執行 `npm run test:native-close`。測試在一篇含 96 個 Markdown 小節的筆記連續送出 32 次編輯操作，再要求原生層儲存，並讀回檔案確認最後輸入的文字。暖身一輪後保留六輪。隔離目錄中的 `edit-burst/edit-bursts.json` 記錄輸入階段及包含儲存的耗時與 Markdown 轉換次數。
 
+樣本也會記錄從輸入完成到送出正文寫入、寫入 IPC 來回、收到寫入結果到送出確認，以及從確認到整體要求完成的時間。`geometryQueries` 是期間向原生層查詢位置、尺寸及 DPI 的次數。若要定位磁碟等待，可使用 debug build 並設定 `$env:WAYPOINT_PROFILE_CONTENT_WRITES='1'`。該次隔離目錄的 `native.log` 會記錄正文大小，以及準備暫存檔、同步寫入和關閉／重新命名的微秒數。
+
 ## 前景偵測診斷
 
 啟動 Waypoint 前設定 `WAYPOINT_FOREGROUND_DIAGNOSTICS=1`，可啟用程序變更與每 30 秒的詳細心跳；其中包含視窗標題。關閉 Waypoint 並移除此環境變數後重新啟動即可恢復一般模式。一般模式只保留 context 變更紀錄，偵測不可用的同類連續訊息每分鐘最多一次；使用標題識別時，context 名稱仍可能來自視窗標題。這個開關只控制背景偵測的詳細紀錄。

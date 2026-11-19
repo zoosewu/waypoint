@@ -14,6 +14,7 @@ async function mockNote(page: Page, failRead = false, contextId: string | null =
       },
       acks: [] as { requestId: string; error: string | null }[],
       settingsWrites: [] as any[],
+      geometryQueries: [] as string[], scale: 2,
       writeContexts: [] as (string | null)[],
       failSettings: false, failRead,
       holdRead: options.holdRead, holdConfig: options.holdConfig, failListen: options.failListen,
@@ -38,9 +39,10 @@ async function mockNote(page: Page, failRead = false, contextId: string | null =
           Object.assign(state.storedSettings, args.settings);
           return { ...state.storedSettings };
         }
+        if (["plugin:window|outer_position", "plugin:window|outer_size", "plugin:window|scale_factor"].includes(cmd)) state.geometryQueries.push(cmd);
         if (cmd === "plugin:window|outer_position") return { x: 240, y: 120 };
         if (cmd === "plugin:window|outer_size") return { width: 840, height: 600 };
-        if (cmd === "plugin:window|scale_factor") return 2;
+        if (cmd === "plugin:window|scale_factor") return state.scale;
         if (cmd === "read_note") {
           state.readCalls++;
           if (state.failRead) throw { Io: "settings JSON is invalid" };
@@ -374,6 +376,38 @@ test("flush stores logical geometry once and skips unchanged bounds", async ({ p
   const settings = await page.evaluate(() => (window as any).__saveTest.settingsWrites);
   expect(settings).toHaveLength(1);
   expect(settings[0].windowBounds).toEqual({ x: 120, y: 60, width: 420, height: 300 });
+  expect(await page.evaluate(() => (window as any).__saveTest.geometryQueries.length)).toBe(3);
+  await page.evaluate(async () => {
+    const state = (window as any).__saveTest;
+    state.scale = 1;
+    state.callbacks[state.listeners["tauri://scale-change"]]({ payload: { scaleFactor: 1 } });
+    await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: "scale" });
+  });
+  expect(await page.evaluate(() => (window as any).__saveTest.geometryQueries.length)).toBe(6);
+  expect(await page.evaluate(() => (window as any).__saveTest.settingsWrites.at(-1).windowBounds)).toEqual({ x: 240, y: 120, width: 840, height: 600 });
+});
+
+test("retry saves the latest bounds when a failed resize is reversed", async ({ page }) => {
+  await mockNote(page);
+  const result = await page.evaluate(async () => {
+    const s = (window as any).__saveTest;
+    const flush = (id: string) => s.callbacks[s.listeners["waypoint://flush-and-save-now"]]({ payload: id });
+    const scale = (value: number) => {
+      s.scale = value;
+      s.callbacks[s.listeners["tauri://scale-change"]]({ payload: { scaleFactor: value } });
+    };
+    await flush("original");
+    s.failSettings = true;
+    scale(1);
+    await flush("failed");
+    scale(2);
+    s.failSettings = false;
+    await flush("retry");
+    return { failed: s.acks[1].error, retried: s.acks[2].error, bounds: s.storedSettings.windowBounds };
+  });
+  expect(result.failed).toContain("disk full");
+  expect(result.retried).toBeNull();
+  expect(result.bounds).toEqual({ x: 120, y: 60, width: 420, height: 300 });
 });
 
 test("native close failure restores editing and preserves the newest title", async ({ page }) => {

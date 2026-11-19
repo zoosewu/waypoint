@@ -13,6 +13,7 @@
   import { createContentSaver } from "../lib/contentSaver";
   import { errorMessage } from "../lib/errors";
   import { createSettingsSaver } from "../lib/settingsSaver";
+  import { trackWindowGeometry } from "../lib/windowGeometry";
   import { createSubscriptions } from "../lib/subscriptions";
   import { createEditMarker } from "../lib/editMarker";
 
@@ -112,27 +113,35 @@
     } catch { /* Retain the last known appearance; content saving remains available. */ }
   }
 
-  async function saveGeometry() {
-    if (!subscriptions.active() || !note) return;
+  const geometry = trackWindowGeometry(async () => {
+    if (!subscriptions.active() || !note) return false;
     const win = getCurrentWindow();
     let bounds: WindowBounds;
     try {
       const [pos, size, scale] = await Promise.all([win.outerPosition(), win.outerSize(), win.scaleFactor()]);
-      if (!Number.isFinite(scale) || scale <= 0) return;
+      if (!Number.isFinite(scale) || scale <= 0) return false;
       bounds = { x: Math.round(pos.x / scale), y: Math.round(pos.y / scale), width: Math.round(size.width / scale), height: Math.round(size.height / scale) };
-    } catch { return; }
-    if (!subscriptions.active() || !note) return;
+    } catch { return false; }
+    if (!subscriptions.active() || !note) return false;
     const previous = note.settings.windowBounds;
-    if (previous && previous.x === bounds.x && previous.y === bounds.y && previous.width === bounds.width && previous.height === bounds.height) return;
-    settingsSaver.schedule({ windowBounds: bounds });
+    if (!previous || previous.x !== bounds.x || previous.y !== bounds.y || previous.width !== bounds.width || previous.height !== bounds.height) {
+      settingsSaver.schedule({ windowBounds: bounds });
+      note = { ...note, settings: { ...note.settings, windowBounds: bounds } };
+    }
+    return true;
+  });
+
+  async function flushSettings() {
+    if (geometrySaveTimer) { clearTimeout(geometrySaveTimer); geometrySaveTimer = null; }
+    await geometry.capture();
     await settingsSaver.flush();
-    if (subscriptions.active() && note) note = { ...note, settings: { ...note.settings, windowBounds: bounds } };
   }
 
   function scheduleGeometrySave() {
+    geometry.invalidate();
     if (!subscriptions.active() || !ready || isClosing) return;
     if (geometrySaveTimer) clearTimeout(geometrySaveTimer);
-    geometrySaveTimer = setTimeout(() => { saveGeometry().catch(() => {}); }, 500);
+    geometrySaveTimer = setTimeout(() => { flushSettings().catch(() => {}); }, 500);
   }
 
   function subscribe<T>(event: string, callback: (payload: T) => unknown, target?: string) {
@@ -209,6 +218,7 @@
       configListener,
       subscriptions.add("move", () => win.onMoved(() => { if (subscriptions.active()) scheduleGeometrySave(); })),
       subscriptions.add("resize", () => win.onResized(() => { if (subscriptions.active()) scheduleGeometrySave(); })),
+      subscriptions.add("scale", () => win.onScaleChanged(() => { if (subscriptions.active()) scheduleGeometrySave(); })),
       subscribe<string>("waypoint://focus-and-cursor-end", id => {
         if (id !== noteId || !ready || isClosing) return;
         const focus = editorRef?.getEditor()?.commands.focus;
@@ -291,8 +301,7 @@
     clearTimeout(saveTimeout);
     await saveContentAndNotify();
     if (!subscriptions.active()) return;
-    if (geometrySaveTimer) { clearTimeout(geometrySaveTimer); geometrySaveTimer = null; }
-    await saveGeometry(); await settingsSaver.flush();
+    await flushSettings();
     if (subscriptions.active()) saveError = "";
   }
   async function handleDotClick() { await passthroughApi.toggleGlobal().catch(() => {}); }

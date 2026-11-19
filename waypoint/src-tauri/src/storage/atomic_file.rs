@@ -17,6 +17,12 @@ pub fn lock_for(path: &Path) -> Arc<Mutex<()>> {
 /// Replace a complete file using a unique sibling, never truncating the old target.
 /// Callers hold lock_for for read/modify/write transactions, not just the rename.
 pub fn write(path: &Path, content: &[u8]) -> io::Result<()> {
+    #[cfg(debug_assertions)]
+    let started = {
+        static PROFILE: OnceLock<bool> = OnceLock::new();
+        let enabled = *PROFILE.get_or_init(|| std::env::var_os("WAYPOINT_PROFILE_CONTENT_WRITES").as_deref() == Some(std::ffi::OsStr::new("1")));
+        (enabled && path.file_name() == Some(std::ffi::OsStr::new("content.md"))).then(std::time::Instant::now)
+    };
     let parent = path.parent().ok_or_else(|| io::Error::other("File must have a parent directory"))?;
     let permissions = match std::fs::metadata(path) {
         Ok(metadata) if metadata.permissions().readonly() => return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Target file is read-only")),
@@ -33,9 +39,19 @@ pub fn write(path: &Path, content: &[u8]) -> io::Result<()> {
         if let Some(permissions) = permissions {
             file.set_permissions(permissions)?;
         }
+        #[cfg(debug_assertions)]
+        let sync_started = started.map(|_| std::time::Instant::now());
         file.sync_all()?;
+        #[cfg(debug_assertions)]
+        let synced = started.map(|_| std::time::Instant::now());
         drop(file);
-        std::fs::rename(&temp, path)
+        std::fs::rename(&temp, path)?;
+        #[cfg(debug_assertions)]
+        if let (Some(start), Some(sync), Some(end)) = (started, sync_started, synced) {
+            let _ = writeln!(io::stderr().lock(), "[waypoint] content-write bytes={} prepare_us={} sync_us={} publish_us={}",
+                content.len(), (sync - start).as_micros(), (end - sync).as_micros(), end.elapsed().as_micros());
+        }
+        Ok(())
     })();
     if result.is_err() { let _ = std::fs::remove_file(&temp); }
     result
