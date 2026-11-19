@@ -36,7 +36,8 @@
       throw error;
     }
   });
-  const contentSaver = createContentSaver(async content => {
+  let contentSaver: ReturnType<typeof createContentSaver>;
+  async function writeContent(content: string) {
     if (!subscriptions.active()) throw new Error("筆記視窗已關閉。");
     try {
       await notesApi.saveContent(contextId, noteId, content);
@@ -45,7 +46,7 @@
       if (subscriptions.active()) saveError = "儲存失敗，請保留視窗並重試。";
       throw error;
     }
-  });
+  }
 
   let note: Note | null = null;
   let loadError = "";
@@ -53,6 +54,7 @@
   let loadTask: Promise<void> = Promise.resolve();
   let initializing: Promise<void> | null = null;
   let title = "";
+  let loadedTitle = "";
   let body = "";
   let lastEmittedTitle = "";
   let editorRef: Editor;
@@ -88,6 +90,8 @@
       const parsed = parseTitleContent(loaded.content);
       if (passRevision === passthroughRevision) passthrough = loaded.settings.passthrough ?? false;
       title = parsed.title || loaded.title || "";
+      loadedTitle = title;
+      contentSaver = createContentSaver(writeContent, loaded.content);
       body = parsed.body;
       lastEmittedTitle = title;
       contextId = resolveContext(loaded.contextId);
@@ -153,7 +157,6 @@
         if (!note) throw new Error(loadError || "筆記尚未載入，請稍後重試。");
         clearTimeout(saveTimeout);
         title = requestedTitle;
-        captureEditorBody();
         await saveContentAndNotify();
       } else { await flushPendingSave(); }
     } catch (cause) {
@@ -252,9 +255,13 @@
     saveTimeout = setTimeout(() => { saveContentAndNotify().catch(() => {}); }, 100);
   }
   async function saveContentAndNotify() {
+    if (!note) return;
     const savedTitle = title;
-    await contentSaver.save(joinTitleContent(savedTitle, body));
+    const markdown = editorRef?.getBodyMarkdown() ?? body;
+    const content = savedTitle === loadedTitle && markdown === body ? note.content : joinTitleContent(savedTitle, markdown);
+    await contentSaver.save(content);
     if (!subscriptions.active()) return;
+    saveError = "";
     if (savedTitle !== lastEmittedTitle) {
       lastEmittedTitle = savedTitle;
       await emit("waypoint://note-title-changed", { noteId, contextId, title: savedTitle });
@@ -265,9 +272,8 @@
     title = (e.target as HTMLInputElement).value;
     scheduleSave(); editMarker.touch();
   }
-  function handleContentUpdate(e: CustomEvent<{ markdown: string }>) {
+  function handleContentUpdate() {
     if (!ready || isClosing) return;
-    body = e.detail.markdown;
     scheduleSave(); editMarker.touch();
   }
   function handleSelectionUpdate(e: CustomEvent<{ from: number; to: number }>) {
@@ -279,14 +285,10 @@
     if (!ready || isClosing) return;
     menuX = e.clientX; menuY = e.clientY; menuOpen = true;
   }
-  function captureEditorBody() {
-    const markdown = editorRef?.getEditor()?.getMarkdown?.();
-    if (markdown !== undefined) body = markdown;
-  }
   async function flushPendingSave() {
     await loadTask; await tick();
     if (!subscriptions.active() || !note) return;
-    clearTimeout(saveTimeout); captureEditorBody();
+    clearTimeout(saveTimeout);
     await saveContentAndNotify();
     if (!subscriptions.active()) return;
     if (geometrySaveTimer) { clearTimeout(geometrySaveTimer); geometrySaveTimer = null; }

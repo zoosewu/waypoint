@@ -1,7 +1,7 @@
 /** One write at a time; edits received during a write replace the pending snapshot. */
-export function createContentSaver(write: (content: string) => Promise<void>) {
+export function createContentSaver(write: (content: string) => Promise<void>, initialContent?: string) {
   let pending: string | undefined;
-  let saved: string | undefined;
+  let saved = initialContent;
   let running: Promise<void> | undefined;
 
   async function drain() {
@@ -13,6 +13,7 @@ export function createContentSaver(write: (content: string) => Promise<void>) {
         await write(content);
         saved = content;
       } catch (error) {
+        saved = undefined; // A lost reply can follow a completed disk write.
         // Keep the newest edit available for an explicit retry/close.
         if (pending === undefined) pending = content;
         throw error;

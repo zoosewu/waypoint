@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-async function mockNote(page: Page, failRead = false, contextId: string | null = null, options: { holdRead?: boolean; holdConfig?: boolean; failListen?: boolean } = {}) {
+async function mockNote(page: Page, failRead = false, contextId: string | null = null, options: { holdRead?: boolean; holdConfig?: boolean; failListen?: boolean; body?: string } = {}) {
   await page.addInitScript(({ failRead, contextId, options }) => {
     const state = (window as any).__saveTest = {
       writes: [] as string[], closed: false, hold: false, fail: false,
@@ -45,7 +45,7 @@ async function mockNote(page: Page, failRead = false, contextId: string | null =
           state.readCalls++;
           if (state.failRead) throw { Io: "settings JSON is invalid" };
           if (state.holdRead) { state.holdRead = false; await new Promise<void>(resolve => { state.releaseRead = resolve; }); }
-          return { id: "x", contextId, title: "Original", content: "# Original\nbody", settings: { fontSize: 14, opacity: 1, hotkey: null, windowBounds: null, passthrough: false } };
+          return { id: "x", contextId, title: "Original", content: "# Original\n" + (options.body ?? "body"), settings: { fontSize: 14, opacity: 1, hotkey: null, windowBounds: null, passthrough: false } };
         }
         if (cmd === "save_content") {
           state.writeContexts.push(args.contextId);
@@ -106,6 +106,44 @@ test("loading a note does not rewrite Markdown or mark it as edited", async ({ p
   await mockNote(page);
   expect(await page.evaluate(() => (window as any).__saveTest.writes)).toEqual([]);
   expect(await page.evaluate(() => (window as any).__saveTest.marks)).toBe(0);
+});
+
+test("serializes a burst of edits once and captures silent document changes on flush", async ({ page }) => {
+  await mockNote(page);
+  const counts = await page.evaluate(async () => {
+    const editor = (window as any).__waypointTiptapEditor;
+    const state = (window as any).__saveTest;
+    const original = editor.getMarkdown.bind(editor);
+    let calls = 0;
+    editor.getMarkdown = () => { calls++; return original(); };
+    const flush = () => state.emitTarget("waypoint://flush-and-save-now", "note-x", { requestId: "save", closing: false });
+    for (let i = 0; i < 20; i++) editor.commands.insertContent("x");
+    const afterTyping = calls;
+    await flush();
+    const afterSave = calls;
+    await flush();
+    const afterRepeat = calls;
+    editor.commands.setContent("<p>latest silent edit</p>", { emitUpdate: false });
+    await flush();
+    return [afterTyping, afterSave, afterRepeat, calls, state.writes.at(-1)];
+  });
+  expect(counts).toEqual([0, 1, 1, 2, "# Original\nlatest silent edit"]);
+});
+
+test("title-only edits preserve the original Markdown body byte for byte", async ({ page }) => {
+  const body = "*  first\n*  second\n\n\n__bold__  \n";
+  await mockNote(page, false, null, { body });
+  await page.evaluate(() => (window as any).__saveTest.emitTarget("waypoint://flush-and-save-now", "note-x", { requestId: "unchanged", closing: false }));
+  expect(await page.evaluate(() => (window as any).__saveTest.writes)).toEqual([]);
+  await page.locator(".title-input").fill("New title");
+  await expect.poll(() => page.evaluate(() => (window as any).__saveTest.writes.at(-1))).toBe("# New title\n" + body);
+});
+
+test("the first code block added to a plain note gets syntax highlighting", async ({ page }) => {
+  await mockNote(page);
+  await page.evaluate(() => (window as any).__waypointTiptapEditor.commands.setContent(
+    '<pre><code class="language-js">const value = 42;</code></pre>'));
+  await expect(page.locator(".tiptap-editor pre .hljs-keyword")).toHaveText("const");
 });
 
 test("context deletion keeps unrelated notes editable and makes a surviving deleted editor readonly", async ({ page }) => {

@@ -23,6 +23,36 @@ async function freePort() {
   return port;
 }
 
+async function measureEditBursts(page, data) {
+  const samples = [];
+  for (let round = 0; round < 7; round++) {
+    const sample = await page.evaluate(async round => {
+      const editor = window.__waypointTiptapEditor;
+      const markdown = Array.from({ length: 96 }, (_, i) => `## Section ${i + 1}\n\nSome **bold** text with a link to [example](https://example.com).`).join('\n\n');
+      const flush = () => window.__TAURI_INTERNALS__.invoke('cmd_suspend_note_windows', { noteIds: [] });
+      editor.commands.setContent(markdown, { contentType: 'markdown' });
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      await flush();
+      const original = editor.getMarkdown;
+      let calls = 0;
+      editor.getMarkdown = () => { calls++; return original.call(editor); };
+      try {
+        const start = performance.now();
+        const marker = String(round).repeat(32);
+        for (const char of marker) editor.commands.insertContent(char);
+        const typingMs = performance.now() - start;
+        const typingSerializations = calls;
+        await flush();
+        return { marker, typingMs, totalMs: performance.now() - start, typingSerializations, totalSerializations: calls };
+      } finally { editor.getMarkdown = original; }
+    }, round);
+    expect(await readFile(path.join(data, 'global', 'native-close-note', 'content.md'), 'utf8')).toContain(sample.marker);
+    if (round > 0) samples.push(sample);
+  }
+  await writeFile(path.join(data, 'edit-bursts.json'), JSON.stringify(samples, null, 2));
+  console.log('PASS: captured 6 edit bursts of 32 transactions each and verified the saved text');
+}
+
 async function measureNoteStartup(page, context, data) {
   await context.addInitScript(() => {
     const timing = window.__noteStartup = { navigation: performance.timeOrigin };
@@ -627,6 +657,9 @@ async function runCase(mode) {
     await expect(async () => {
       if (spawnError) throw spawnError;
       if (app.exitCode !== null) throw new Error(`App exited before CDP was ready: ${logs}`);
+      // WebView2 can expose a browser endpoint while the restored page is still being created.
+      const targets = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) }).then(response => response.json());
+      expect(targets.some(target => target.type === 'page' && target.url.includes(id))).toBe(true);
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 1000 });
     }).toPass({ timeout: 30000 });
     const context = browser.contexts()[0];
@@ -651,6 +684,7 @@ async function runCase(mode) {
     }
     if (mode === 'settings') await verifySettings(page, context, data);
     if (mode === 'note-startup') { await measureNoteStartup(page, context, data); return; }
+    if (mode === 'edit-burst') { await measureEditBursts(page, data); return; }
     if (mode === 'context-delete') { await verifyContextDeletion(page, context, data); return; }
     if (mode === 'move') { await verifyNoteMove(page, context, data); return; }
     if (mode === 'switch-saves') { await verifySwitchSaves(page, context, data); return; }
@@ -852,5 +886,5 @@ async function runCase(mode) {
 console.log(`Isolated test artifacts: ${artifacts}`);
 const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings', 'context-delete', 'move', 'switch-saves'];
 const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
-if (selectedCase && selectedCase !== 'note-startup' && !cases.includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
+if (selectedCase && ![...cases, 'note-startup', 'edit-burst'].includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
 for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);

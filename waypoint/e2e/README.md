@@ -73,6 +73,10 @@ npm run test:native-close
 
 在 PowerShell 設定 `$env:WAYPOINT_NATIVE_CASE='note-startup'`，執行 `npm run test:native-close`。案例在已啟動的 Waypoint 中逐篇開啟全新 WebView2 視窗，每篇包含 48 個 Markdown 小節。從送出開窗要求起，分別記錄標題出現在 DOM 與正文可編輯的時間，並驗證 48 個標題皆已解析。每輪暖身兩篇，接著量測八篇，結果寫到隔離目錄的 `note-startup/note-startup.json`。應用程式啟動與螢幕實際繪製時間須另行量測。
 
+## Windows 連續輸入量測
+
+設定 `$env:WAYPOINT_NATIVE_CASE='edit-burst'` 後執行 `npm run test:native-close`。測試在一篇含 96 個 Markdown 小節的筆記連續送出 32 次編輯操作，再要求原生層儲存，並讀回檔案確認最後輸入的文字。暖身一輪後保留六輪。隔離目錄中的 `edit-burst/edit-bursts.json` 記錄輸入階段及包含儲存的耗時與 Markdown 轉換次數。
+
 ## 前景偵測診斷
 
 啟動 Waypoint 前設定 `WAYPOINT_FOREGROUND_DIAGNOSTICS=1`，可啟用程序變更與每 30 秒的詳細心跳；其中包含視窗標題。關閉 Waypoint 並移除此環境變數後重新啟動即可恢復一般模式。一般模式只保留 context 變更紀錄，偵測不可用的同類連續訊息每分鐘最多一次；使用標題識別時，context 名稱仍可能來自視窗標題。這個開關只控制背景偵測的詳細紀錄。

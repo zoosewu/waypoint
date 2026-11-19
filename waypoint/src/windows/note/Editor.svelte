@@ -7,6 +7,7 @@
   import { Markdown } from "@tiptap/markdown";
   import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
   import { common, createLowlight } from "lowlight";
+  import { deferredHighlighter } from "../../lib/deferredHighlighter";
   import { Table, TableRow, TableHeader, TableCell } from "@tiptap/extension-table";
   import Placeholder from "@tiptap/extension-placeholder";
 
@@ -15,17 +16,28 @@
   export let editable = true;
 
   const dispatch = createEventDispatcher<{
-    update: { markdown: string };
+    update: void;
     selection: { from: number; to: number };
   }>();
 
   let element: HTMLElement;
   let editor: Editor;
   let initializing = true;
+  let cachedDocument: Editor["state"]["doc"];
+  let cachedMarkdown: string;
 
   export function getEditor() { return editor; }
 
-  const lowlight = createLowlight(common);
+  export function getBodyMarkdown() {
+    if (!editor) return content;
+    if (editor.state.doc !== cachedDocument) {
+      cachedMarkdown = editor.getMarkdown();
+      cachedDocument = editor.state.doc;
+    }
+    return cachedMarkdown;
+  }
+
+  const lowlight = deferredHighlighter(() => createLowlight(common));
 
   onMount(() => {
     editor = new Editor({
@@ -52,11 +64,9 @@
           style: `font-size: ${fontSize}px`,
         },
       },
-      onUpdate({ editor }) {
+      onUpdate() {
         if (initializing) return;
-        // tiptap v3：API 從 storage.markdown.getMarkdown 改為 editor.getMarkdown()
-        const markdown = (editor as any).getMarkdown?.() ?? "";
-        dispatch("update", { markdown });
+        dispatch("update");
       },
       onSelectionUpdate({ editor }) {
         if (initializing) return;
@@ -69,6 +79,8 @@
     // 改由測試直接呼叫 editor.commands.insertContent / setContent）。
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).__waypointTiptapEditor = editor;
+    cachedDocument = editor.state.doc;
+    cachedMarkdown = content;
     initializing = false;
   });
 

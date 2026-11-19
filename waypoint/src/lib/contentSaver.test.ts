@@ -8,6 +8,23 @@ function deferred() {
 }
 
 describe("content saver", () => {
+  it("acknowledges loaded content without writing and persists a later revert", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    const saver = createContentSaver(write, "loaded");
+    await saver.save("loaded");
+    expect(write).not.toHaveBeenCalled();
+    await saver.save("edited");
+    await saver.save("loaded");
+    expect(write.mock.calls).toEqual([["edited"], ["loaded"]]);
+  });
+
+  it("writes a revert after an ambiguous save failure", async () => {
+    const write = vi.fn().mockRejectedValueOnce(new Error("lost acknowledgement")).mockResolvedValue(undefined);
+    const saver = createContentSaver(write, "original");
+    await expect(saver.save("edited")).rejects.toThrow("lost acknowledgement");
+    await saver.save("original");
+    expect(write.mock.calls).toEqual([["edited"], ["original"]]);
+  });
   it("serializes writes, coalesces intermediate edits, and waits for the newest snapshot", async () => {
     const first = deferred();
     const write = vi.fn().mockImplementationOnce(() => first.promise).mockResolvedValue(undefined);
