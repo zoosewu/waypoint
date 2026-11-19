@@ -2,7 +2,7 @@
   import { onMount, onDestroy, tick } from "svelte";
   import { emit, listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import Editor from "./note/Editor.svelte";
+  import type Editor from "./note/Editor.svelte";
   import ContextMenu from "./note/ContextMenu.svelte";
   import TitlebarOpacitySlider from "./note/TitlebarOpacitySlider.svelte";
   import DraggableTitlebar from "./DraggableTitlebar.svelte";
@@ -56,6 +56,7 @@
   let body = "";
   let lastEmittedTitle = "";
   let editorRef: Editor;
+  let EditorComponent: typeof Editor;
   let menuOpen = false;
   let menuX = 0;
   let menuY = 0;
@@ -224,7 +225,9 @@
     setupError = "";
     if (!note) void loadNote();
     initializing = (async () => {
-      await Promise.all([loadTask, registerEvents()]);
+      await Promise.all([loadTask, registerEvents(), import("./note/Editor.svelte").then(module => {
+        if (subscriptions.active()) EditorComponent = module.default;
+      })]);
       await tick();
       if (!subscriptions.active()) return;
       if (await windowsApi.noteReady(instance) === false) throw new Error("視窗已重新建立，請重新開啟筆記。");
@@ -357,7 +360,8 @@
     {/if}
 
     <div class="editor-area" on:contextmenu|preventDefault={handleContextMenu}>
-      <Editor
+      {#if EditorComponent}
+      <svelte:component this={EditorComponent}
         bind:this={editorRef}
         content={body}
         fontSize={note.settings.fontSize}
@@ -365,6 +369,7 @@
         on:update={handleContentUpdate}
         on:selection={handleSelectionUpdate}
       />
+      {/if}
       {#if menuOpen}
         <ContextMenu
           editor={editorRef?.getEditor() ?? null}

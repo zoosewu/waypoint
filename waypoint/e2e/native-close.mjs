@@ -23,6 +23,52 @@ async function freePort() {
   return port;
 }
 
+async function measureNoteStartup(page, context, data) {
+  await context.addInitScript(() => {
+    const timing = window.__noteStartup = { navigation: performance.timeOrigin };
+    const observer = new MutationObserver(() => {
+      const now = performance.timeOrigin + performance.now();
+      if (!timing.title && document.querySelector('.title-input')?.value === 'Startup sample') timing.title = now;
+      if (document.querySelector('.note-window[data-ready="true"] .tiptap-editor[contenteditable="true"]')) {
+        timing.ready = now;
+        observer.disconnect();
+      }
+    });
+    observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-ready', 'contenteditable'] });
+  });
+  const content = '# Startup sample\n' + Array.from({ length: 48 }, (_, i) => `## Section ${i + 1}\n\nText with **bold** and a [link](https://example.com).\n`).join('\n');
+  const samples = [];
+  for (let i = 0; i < 10; i++) {
+    const note = await page.evaluate(async content => {
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      const note = await invoke('create_note', { contextId: null, title: 'Startup sample' });
+      await invoke('save_content', { contextId: null, noteId: note.id, content });
+      return note;
+    }, content);
+    const start = await page.evaluate(async noteId => {
+      const start = performance.timeOrigin + performance.now();
+      await window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId, contextId: null });
+      return start;
+    }, note.id);
+    await expect.poll(() => context.pages().some(view => view.url().includes(note.id))).toBe(true);
+    const view = context.pages().find(view => view.url().includes(note.id));
+    await expect(view.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+    await expect(view.locator('.tiptap-editor h2')).toHaveCount(48);
+    const timing = await view.evaluate(() => window.__noteStartup);
+    expect(timing.title).toBeGreaterThan(start);
+    expect(timing.ready).toBeGreaterThanOrEqual(timing.title);
+    if (i >= 2) samples.push({ titleMs: timing.title - start, readyMs: timing.ready - start, navigationMs: timing.navigation - start });
+    await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_close_note_window', { noteId }), note.id);
+    await expect.poll(() => view.isClosed()).toBe(true);
+  }
+  await writeFile(path.join(data, 'note-startup.json'), JSON.stringify(samples, null, 2));
+  for (const field of ['titleMs', 'readyMs', 'navigationMs']) {
+    const values = samples.map(sample => sample[field]).sort((a, b) => a - b);
+    const median = (values[3] + values[4]) / 2;
+    console.log(`${field} (n=8): median=${median.toFixed(1)} range=${values[0].toFixed(1)}..${values[7].toFixed(1)} ms`);
+  }
+}
+
 async function measureCachedSwitches(page, context, command, data) {
   const open = note => page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), note);
   const visible = note => page.evaluate(id => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: `note-${id}` }), note.id);
@@ -604,6 +650,7 @@ async function runCase(mode) {
       return;
     }
     if (mode === 'settings') await verifySettings(page, context, data);
+    if (mode === 'note-startup') { await measureNoteStartup(page, context, data); return; }
     if (mode === 'context-delete') { await verifyContextDeletion(page, context, data); return; }
     if (mode === 'move') { await verifyNoteMove(page, context, data); return; }
     if (mode === 'switch-saves') { await verifySwitchSaves(page, context, data); return; }
@@ -805,5 +852,5 @@ async function runCase(mode) {
 console.log(`Isolated test artifacts: ${artifacts}`);
 const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings', 'context-delete', 'move', 'switch-saves'];
 const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
-if (selectedCase && !cases.includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
+if (selectedCase && selectedCase !== 'note-startup' && !cases.includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
 for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);

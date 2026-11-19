@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 async function mockNote(page: Page, failRead = false, contextId: string | null = null, options: { holdRead?: boolean; holdConfig?: boolean; failListen?: boolean } = {}) {
   await page.addInitScript(({ failRead, contextId, options }) => {
@@ -81,6 +82,25 @@ async function mockNote(page: Page, failRead = false, contextId: string | null =
     await expect(page.locator(".tiptap-editor")).toHaveAttribute("contenteditable", "true");
   }
 }
+
+test("loads the saved title before editor code arrives and waits for Markdown before enabling input", async ({ page }) => {
+  const manifest = JSON.parse(readFileSync(".svelte-kit/output/client/.vite/manifest.json", "utf8"));
+  const editor = manifest["src/windows/note/Editor.svelte"].file;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**/${editor}`, async route => { await gate; await route.continue(); });
+  const loading = mockNote(page);
+  try {
+    await expect(page.locator(".title-input")).toHaveValue("Original");
+    await expect(page.locator(".title-input")).toBeDisabled();
+    expect(await page.evaluate(() => {
+      const state = (window as any).__saveTest;
+      return [state.readCalls, state.readyCalls, state.writes.length, state.marks];
+    })).toEqual([1, 0, 0, 0]);
+  } finally { release(); await loading; }
+  await expect(page.locator(".tiptap-editor")).toHaveText("body");
+  expect(await page.evaluate(() => (window as any).__saveTest.readCalls)).toBe(1);
+});
 
 test("loading a note does not rewrite Markdown or mark it as edited", async ({ page }) => {
   await mockNote(page);

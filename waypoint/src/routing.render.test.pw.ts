@@ -9,8 +9,9 @@ test("help startup does not download the note editor", async ({ page }) => {
   await page.goto("/#view=help");
   await expect(page.getByText("Waypoint — 使用說明")).toBeVisible();
   const manifest = JSON.parse(readFileSync(".svelte-kit/output/client/.vite/manifest.json", "utf8"));
-  const editorFile = manifest["src/windows/NoteWindow.svelte"].file as string;
-  expect(scripts.some(url => url.endsWith(editorFile))).toBe(false);
+  for (const component of ["src/windows/NoteWindow.svelte", "src/windows/note/Editor.svelte"]) {
+    expect(scripts.some(url => url.endsWith(manifest[component].file))).toBe(false);
+  }
 });
 
 for (const hash of ["#view=invalid", "#view=note"]) {

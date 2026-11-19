@@ -69,6 +69,10 @@ npm run test:native-close
 
 計時從要求 Windows 切換前景開始，到觀測到來源筆記隱藏且目的筆記可見為止。`gapMs` 記錄觀測到來源隱藏與目的可見之間的時間差，`largestPollMs` 是該次切換中最大的取樣間隔，包含首次排程。原始樣本位於這次隔離目錄的 `foreground/switch-timings.json`。Windows 可見旗標無法反映螢幕實際呈現的幀數，數毫秒差異應連同取樣間隔及多次執行的變異解讀。
 
+## Windows 新建筆記視窗量測
+
+在 PowerShell 設定 `$env:WAYPOINT_NATIVE_CASE='note-startup'`，執行 `npm run test:native-close`。案例在已啟動的 Waypoint 中逐篇開啟全新 WebView2 視窗，每篇包含 48 個 Markdown 小節。從送出開窗要求起，分別記錄標題出現在 DOM 與正文可編輯的時間，並驗證 48 個標題皆已解析。每輪暖身兩篇，接著量測八篇，結果寫到隔離目錄的 `note-startup/note-startup.json`。應用程式啟動與螢幕實際繪製時間須另行量測。
+
 ## 前景偵測診斷
 
 啟動 Waypoint 前設定 `WAYPOINT_FOREGROUND_DIAGNOSTICS=1`，可啟用程序變更與每 30 秒的詳細心跳；其中包含視窗標題。關閉 Waypoint 並移除此環境變數後重新啟動即可恢復一般模式。一般模式只保留 context 變更紀錄，偵測不可用的同類連續訊息每分鐘最多一次；使用標題識別時，context 名稱仍可能來自視窗標題。這個開關只控制背景偵測的詳細紀錄。
