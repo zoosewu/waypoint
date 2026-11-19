@@ -108,9 +108,11 @@ export function createListController(api: Dependencies) {
         if (restoreRegion) {
           regionIncomplete = true;
           for (const id of target ? session.openContextNotes : []) {
-            if (!await targetStillCurrent(target)) break;
+            if (!current()) break;
             if (closed.has(id) || snapshot.openNotes.includes(id)) continue;
+            // Native restore validates the active context before and after showing the window.
             const restored = await api.restore(id, target);
+            if (restored === false && !await targetStillCurrent(target)) break;
             // Track completed restores even when a newer foreground event arrived:
             // the next switch must suspend these windows too.
             if (!disposed && !paused && restored !== false && !closed.has(id)) {

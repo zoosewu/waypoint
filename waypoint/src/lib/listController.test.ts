@@ -96,6 +96,9 @@ describe("list coordination", () => {
     expect(api.suspend).toHaveBeenCalledWith(["local-a"], "a", false, "b");
     expect(api.restore.mock.calls).toEqual([["local-b", "b"]]);
     expect(api.list.mock.calls).toEqual([["b"]]);
+    const suspendedAt = api.suspend.mock.invocationCallOrder[0];
+    const restoredAt = api.restore.mock.invocationCallOrder[0];
+    expect(api.getActive.mock.invocationCallOrder.filter(n => n > suspendedAt && n < restoredAt)).toHaveLength(1);
   });
 
   it("discards an old read on A → B → A without hiding A or publishing B", async () => {

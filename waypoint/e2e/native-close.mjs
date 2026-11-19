@@ -23,7 +23,46 @@ async function freePort() {
   return port;
 }
 
-async function verifyForeground(page, context, appPid, readLogs) {
+async function measureCachedSwitches(page, context, command, data) {
+  const open = note => page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), note);
+  const visible = note => page.evaluate(id => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: `note-${id}` }), note.id);
+  await command('baseline', 'READY');
+  const a = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'waypoint focus a', title: 'Timing A' }));
+  await open(a);
+  await expect.poll(() => context.pages().some(view => view.url().includes(a.id))).toBe(true);
+  const viewA = context.pages().find(view => view.url().includes(a.id));
+  await command('capture-a', 'CAPTURED');
+  await command('b', 'FOCUSED');
+  await expect.poll(() => visible(a)).toBe(false);
+  const b = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'waypoint focus b', title: 'Timing B' }));
+  await open(b);
+  await command('capture-b', 'CAPTURED');
+  await expect.poll(() => context.pages().some(view => view.url().includes(b.id))).toBe(true);
+  const viewB = context.pages().find(view => view.url().includes(b.id));
+  for (const view of [viewA, viewB]) {
+    await expect(view.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+    await view.evaluate(() => { window.__timedEditor = window.__waypointTiptapEditor; });
+  }
+  const samples = [];
+  for (let i = 0; i < 28; i++) {
+    const target = i % 2 === 0 ? 'a' : 'b';
+    const response = await command(`measure-${target}`);
+    expect(response).toMatch(/^VISIBLE \d+ \d+ \d+ \d+$/);
+    const [, hidden, visible, frequency, interval] = response.split(' ').map(Number);
+    if (i >= 4) samples.push({ target, switchMs: visible * 1000 / frequency, gapMs: (visible - hidden) * 1000 / frequency, largestPollMs: interval * 1000 / frequency });
+  }
+  for (const view of [viewA, viewB]) {
+    expect(await view.evaluate(() => Boolean(window.__timedEditor) && window.__timedEditor === window.__waypointTiptapEditor)).toBe(true);
+  }
+  await writeFile(path.join(data, 'switch-timings.json'), JSON.stringify(samples, null, 2));
+  for (const key of ['switchMs', 'gapMs', 'largestPollMs']) {
+    const values = samples.map(sample => sample[key]).sort((a, b) => a - b);
+    const percentile = fraction => values[Math.ceil(values.length * fraction) - 1].toFixed(1);
+    console.log(`${key} (n=${values.length}): p50=${percentile(0.5)} p95=${percentile(0.95)} max=${percentile(1)} ms`);
+  }
+}
+
+async function verifyForeground(page, context, appPid, readLogs, data) {
   const helper = spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'e2e/native-foreground-window.ps1'), '-TargetProcessId', String(appPid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   let errors = '';
   helper.stdin.on('error', () => {});
@@ -61,6 +100,10 @@ async function verifyForeground(page, context, appPid, readLogs) {
     expect(readLogs()).toContain('foreground wakeup: WinEventHook installed');
     await command('a', 'FOCUSED');
     await expect.poll(active).toBe('waypoint focus a');
+    if (process.env.WAYPOINT_SWITCH_BENCHMARK === '1') {
+      await measureCachedSwitches(page, context, command, data);
+      return;
+    }
     const before = readLogs().length;
     await command('b', 'FOCUSED');
     await expect.poll(active).toBe('waypoint focus b');
@@ -557,7 +600,7 @@ async function runCase(mode) {
 
     if (mode === 'foreground') {
       await expect.poll(() => context.pages().some(candidate => candidate.url().includes('view=list'))).toBe(true);
-      await verifyForeground(page, context, app.pid, () => logs);
+      await verifyForeground(page, context, app.pid, () => logs, data);
       return;
     }
     if (mode === 'settings') await verifySettings(page, context, data);

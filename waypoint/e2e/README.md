@@ -63,6 +63,12 @@ npm run test:native-close
 
 瀏覽器渲染測試若使用既有 preview server，每次重新建置後都應重啟該 server，再執行 `npm run test:render`。舊 SvelteKit preview 程序會保留前次資源 manifest，可能請求已被新建置移除的檔案並結束程序。
 
+## Windows 快取筆記切換量測
+
+在 PowerShell 設定 `$env:WAYPOINT_NATIVE_CASE='foreground'` 與 `$env:WAYPOINT_SWITCH_BENCHMARK='1'`，再執行 `npm run test:native-close`。此模式單獨跑計時案例。兩個外部視窗依標題分到不同 context，各有一篇區域筆記，另有全域筆記和列表開啟。測試暖身 4 次後交替切換 24 次，確認兩篇筆記都沿用原生視窗及編輯器。
+
+計時從要求 Windows 切換前景開始，到觀測到來源筆記隱藏且目的筆記可見為止。`gapMs` 記錄觀測到來源隱藏與目的可見之間的時間差，`largestPollMs` 是該次切換中最大的取樣間隔，包含首次排程。原始樣本位於這次隔離目錄的 `foreground/switch-timings.json`。Windows 可見旗標無法反映螢幕實際呈現的幀數，數毫秒差異應連同取樣間隔及多次執行的變異解讀。
+
 ## 前景偵測診斷
 
 啟動 Waypoint 前設定 `WAYPOINT_FOREGROUND_DIAGNOSTICS=1`，可啟用程序變更與每 30 秒的詳細心跳；其中包含視窗標題。關閉 Waypoint 並移除此環境變數後重新啟動即可恢復一般模式。一般模式只保留 context 變更紀錄，偵測不可用的同類連續訊息每分鐘最多一次；使用標題識別時，context 名稱仍可能來自視窗標題。這個開關只控制背景偵測的詳細紀錄。
