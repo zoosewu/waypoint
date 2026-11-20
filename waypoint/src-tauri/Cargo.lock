@@ -4936,6 +4936,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "thiserror 1.0.69",
+ "tokio",
  "uuid",
  "windows 0.58.0",
  "x11rb",

@@ -421,7 +421,7 @@ pub async fn cmd_restore_note_window(app: AppHandle, note_id: String, context_id
     };
     if !allowed() { return Ok(false); }
     build_note_window(&app, &note_id, context_id.as_deref(), false).map_err(|error| error.to_string())?;
-    crate::taskbar::refresh_taskbar_visibility(&app);
+    crate::taskbar::refresh_after_restore(&app);
     // The detector or a collapse can change state while native creation is in progress.
     if !allowed() {
         if let Some(context) = context_id.as_ref() {

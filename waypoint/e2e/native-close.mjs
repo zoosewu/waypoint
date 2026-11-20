@@ -313,12 +313,22 @@ async function verifyForeground(page, context, appPid, readLogs, data) {
     await regionalPage.evaluate(() => window.__releaseSwitchAck());
     await expect.poll(() => list.evaluate(() => window.__switchResults)).toContain(false);
     expect(await regionalPage.evaluate(label => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label }), `note-${regional.id}`)).toBe(true);
-    // Collapsing stops notifications but keeps tracking the next context.
-    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_collapse_all'));
+    // Restore, change taskbar preferences and collapse in quick succession.
+    // The pending taskbar update must not bring a hidden note back on screen.
+    await page.evaluate(async note => {
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      if (!await invoke('cmd_restore_note_window', { noteId: note.id, contextId: note.contextId })) {
+        throw new Error('expected the active regional note to restore');
+      }
+      await Promise.all([invoke('cmd_set_show_in_taskbar', { show: false }), invoke('cmd_collapse_all')]);
+    }, regional);
     const collapsed = readLogs().length;
     await command('b', 'FOCUSED');
     await expect.poll(active).toBe('waypoint focus renamed');
     await expect.poll(() => readLogs().slice(collapsed)).toContain('active-context-changed: SKIP (inactive) ctx_id=waypoint focus renamed');
+    await page.waitForTimeout(100);
+    expect(await regionalPage.evaluate(label => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label }), `note-${regional.id}`)).toBe(false);
+    expect(JSON.parse(await readFile(configPath, 'utf8')).showInTaskbar).toBe(false);
     expect(readLogs().slice(collapsed)).not.toContain('active-context-changed: emit');
     expect(readLogs()).not.toContain('heartbeat');
     expect(readLogs()).not.toContain('title=');
