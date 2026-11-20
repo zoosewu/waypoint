@@ -720,7 +720,7 @@ async function runCase(mode) {
   });
   app.stdout.on('data', chunk => { logs += chunk; });
   app.stderr.on('data', chunk => { logs += chunk; });
-  let browser, helper;
+  let browser, context, helper;
   try {
     await expect(async () => {
       if (spawnError) throw spawnError;
@@ -734,11 +734,21 @@ async function runCase(mode) {
       if (mode === 'foreground') {
         expect(targets.some(target => target.type === 'page' && target.url.includes('view=list'))).toBe(true);
       }
-      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 1000 });
+      const connection = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 3000 });
+      try {
+        // The HTTP target list can be ready before this CDP attachment sees the pages.
+        await expect.poll(() => {
+          context = connection.contexts().find(candidate =>
+            candidate.pages().some(view => view.url().includes(`noteId=${id}`)));
+          return Boolean(context);
+        }, { timeout: 2000 }).toBe(true);
+        browser = connection;
+      } catch (error) {
+        await connection.close();
+        throw error;
+      }
     }).toPass({ timeout: 30000 });
-    const context = browser.contexts()[0];
-    await expect.poll(() => context.pages().some(page => page.url().includes('noteId=')), { timeout: 15000 }).toBe(true);
-    const page = context.pages().find(page => page.url().includes('noteId='));
+    const page = context.pages().find(page => page.url().includes(`noteId=${id}`));
     if (mode === 'load-retry') {
       await expect(page.getByRole('alert')).toContainText('無法載入筆記');
       expect(await readFile(path.join(noteDir, 'content.md'), 'utf8')).toBe('# Original\nNative body');

@@ -63,10 +63,17 @@ fn current_process_name() -> String {
 /// 兩端 stem 比對：去掉 .exe 後比 lowercase。
 fn is_self(self_name: &str, other: &str) -> bool {
     if other.is_empty() { return false; }
-    fn stem(s: &str) -> String {
-        s.to_lowercase().trim_end_matches(".exe").to_string()
+    fn ascii_stem(mut name: &str) -> &str {
+        while let Some((stem, extension)) = name.rsplit_once('.') {
+            if !extension.eq_ignore_ascii_case("exe") { break; }
+            name = stem;
+        }
+        name
     }
-    stem(self_name) == stem(other)
+    if self_name.is_ascii() && other.is_ascii() {
+        return ascii_stem(self_name).eq_ignore_ascii_case(ascii_stem(other));
+    }
+    self_name.to_lowercase().trim_end_matches(".exe") == other.to_lowercase().trim_end_matches(".exe")
 }
 
 fn run(app: AppHandle, self_proc: String, self_pid: u32) {
@@ -83,7 +90,7 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
     loop {
         let event = wakeup.wait(Duration::from_millis(200));
         let detected = get_focused_window();
-        if let Some(message) = diagnostics.observe(detected.as_ref(), Instant::now()) { crate::write_log_line(&message); }
+        if let Some(message) = diagnostics.observe(detected.as_ref(), Instant::now) { crate::write_log_line(&message); }
         let Some(info) = detected else { continue; };
         // process_name 為空 = detector 抓不到 PID 對應 process 名（Linux _NET_WM_PID 缺、
         // /proc/<pid>/comm 讀不到等）。略過避免把 active_context 設成 ""。
@@ -144,6 +151,9 @@ mod tests {
         assert!(is_self("waypoint", "waypoint.exe"));
         assert!(is_self("Waypoint", "waypoint"));
         assert!(is_self("Waypoint.EXE", "waypoint.exe"));
+        assert!(is_self("WayPoint.ExE.EXE", "WAYPOINT"));
+        assert!(is_self("Éditeur.EXE", "éditeur"));
+        assert!(!is_self("app.exe.backup", "app"));
     }
 
     #[test]
