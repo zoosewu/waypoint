@@ -143,8 +143,27 @@ async function measureCachedSwitches(page, context, command, data) {
     await view.evaluate(() => { window.__timedEditor = window.__waypointTiptapEditor; });
   }
   const samples = [];
+  const pixels = process.env.WAYPOINT_SWITCH_BENCHMARK === 'pixel';
+  if (pixels) {
+    const [x, y] = await page.evaluate(label => window.__TAURI_INTERNALS__.invoke('cmd_get_window_position', { label }), `note-${b.id}`);
+    await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('cmd_set_window_position', args), { label: `note-${a.id}`, x, y });
+    for (const [view, color] of [[viewA, '#ff8000'], [viewB, '#0080ff']]) {
+      await view.evaluate(color => {
+        const marker = document.createElement('div');
+        Object.assign(marker.style, { position: 'fixed', inset: '30%', zIndex: '2147483647', background: color, pointerEvents: 'none' });
+        document.body.append(marker);
+      }, color);
+    }
+  }
   for (let i = 0; i < 28; i++) {
     const target = i % 2 === 0 ? 'a' : 'b';
+    if (pixels) {
+      const response = await command(`pixel-${target}`);
+      expect(response).toMatch(/^PIXEL \d+ \d+ \d+ \d+ \d+$/);
+      const [, gaps, reversals, gapTicks, interval, frequency] = response.split(' ').map(Number);
+      if (i >= 4) samples.push({ target, gaps, reversals, gapMs: gapTicks * 1000 / frequency, largestPollMs: interval * 1000 / frequency });
+      continue;
+    }
     const response = await command(`measure-${target}`);
     expect(response).toMatch(/^VISIBLE \d+ \d+ \d+ \d+$/);
     const [, hidden, visible, frequency, interval] = response.split(' ').map(Number);
@@ -152,6 +171,11 @@ async function measureCachedSwitches(page, context, command, data) {
   }
   for (const view of [viewA, viewB]) {
     expect(await view.evaluate(() => Boolean(window.__timedEditor) && window.__timedEditor === window.__waypointTiptapEditor)).toBe(true);
+  }
+  if (pixels) {
+    await writeFile(path.join(data, 'switch-pixels.json'), JSON.stringify(samples, null, 2));
+    console.log(`Pixel samples: ${samples.length}, switches with gaps: ${samples.filter(s => s.gaps).length}, switches with reversals: ${samples.filter(s => s.reversals).length}, largest sampling interval: ${Math.max(...samples.map(s => s.largestPollMs)).toFixed(1)} ms`);
+    return;
   }
   await writeFile(path.join(data, 'switch-timings.json'), JSON.stringify(samples, null, 2));
   for (const key of ['switchMs', 'gapMs', 'largestPollMs']) {
@@ -199,7 +223,7 @@ async function verifyForeground(page, context, appPid, readLogs, data) {
     expect(readLogs()).toContain('foreground wakeup: WinEventHook installed');
     await command('a', 'FOCUSED');
     await expect.poll(active).toBe('waypoint focus a');
-    if (process.env.WAYPOINT_SWITCH_BENCHMARK === '1') {
+    if (['1', 'pixel'].includes(process.env.WAYPOINT_SWITCH_BENCHMARK)) {
       await measureCachedSwitches(page, context, command, data);
       return;
     }

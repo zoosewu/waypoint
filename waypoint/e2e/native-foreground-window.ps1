@@ -16,6 +16,13 @@ public static class WaypointForegroundTest {
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
+    struct Rect { public int left, top, right, bottom; }
+    struct Point { public int x, y; }
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint period);
     [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint period);
     delegate bool EnumWindow(IntPtr hwnd, IntPtr param);
@@ -75,6 +82,42 @@ public static class WaypointForegroundTest {
         uint pid; WindowProcess(current, out pid);
         Console.WriteLine(current == handle ? "FOCUSED" : pid == target ? "LOST_TO_WAYPOINT" : "LOST_TO_OTHER");
     }
+    // Sample only the shared test marker. Keep observing after arrival to catch a second flash.
+    static void MeasurePixel(IntPtr external, IntPtr source, bool toA) {
+        Rect rect;
+        if (!GetClientRect(source, out rect)) { Console.WriteLine("NO_RECT"); return; }
+        var point = new Point { x = rect.right / 2, y = rect.bottom / 2 };
+        if (!ClientToScreen(source, ref point)) { Console.WriteLine("NO_POINT"); return; }
+        const uint a = 0x0080ff, b = 0xff8000; // COLORREF uses BGR.
+        uint from = toA ? b : a, to = toA ? a : b;
+        var dc = GetDC(IntPtr.Zero);
+        if (dc == IntPtr.Zero) { Console.WriteLine("NO_SCREEN"); return; }
+        try {
+            if (GetPixel(dc, point.x, point.y) != from) { Console.WriteLine("SOURCE_MARKER_MISSING"); return; }
+            if (!Focus(external)) { Console.WriteLine("DENIED"); return; }
+            var timer = Stopwatch.StartNew();
+            long arrived = -1, previous = 0, largest = 0, gapStart = -1, gapTicks = 0;
+            int gaps = 0, reversals = 0;
+            uint last = from;
+            while (timer.ElapsedMilliseconds < 5000) {
+                uint pixel = GetPixel(dc, point.x, point.y);
+                if (pixel == 0xffffffff) { Console.WriteLine("PIXEL_UNAVAILABLE"); return; }
+                long now = timer.ElapsedTicks;
+                largest = Math.Max(largest, now - previous);
+                previous = now;
+                if (pixel == to && arrived < 0) arrived = now;
+                if (pixel != to && pixel != from && gapStart < 0) { gaps++; gapStart = now; }
+                if ((pixel == to || pixel == from) && gapStart >= 0) { gapTicks += now - gapStart; gapStart = -1; }
+                if (arrived >= 0 && last == to && pixel != to) reversals++;
+                last = pixel;
+                if (arrived >= 0 && now - arrived >= Stopwatch.Frequency / 10) {
+                    if (gapStart >= 0) gapTicks += now - gapStart;
+                    Console.WriteLine("PIXEL " + gaps + " " + reversals + " " + gapTicks + " " + largest + " " + Stopwatch.Frequency); return;
+                }
+            }
+            Console.WriteLine("DESTINATION_MARKER_MISSING");
+        } finally { ReleaseDC(IntPtr.Zero, dc); }
+    }
     public static void Run(uint target) {
         var a = new Form { Text = "Waypoint Focus A", Width = 260, Height = 100, Left = 60, Top = 60, StartPosition = FormStartPosition.Manual };
         var b = new Form { Text = "Waypoint Focus B", Width = 260, Height = 100, Left = 340, Top = 60, StartPosition = FormStartPosition.Manual };
@@ -98,6 +141,8 @@ public static class WaypointForegroundTest {
             }
             else if (value == "measure-a") Measure(a.Handle, noteB, noteA);
             else if (value == "measure-b") Measure(b.Handle, noteA, noteB);
+            else if (value == "pixel-a") MeasurePixel(a.Handle, noteB, true);
+            else if (value == "pixel-b") MeasurePixel(b.Handle, noteA, false);
             else if (value == "a?") CheckExternal(a.Handle, target);
             else if (value == "title") { b.Text = "Waypoint Focus Renamed"; Console.WriteLine("RENAMED"); }
             command = Task.Run(() => Console.ReadLine());

@@ -353,6 +353,24 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
 
     crate::write_log_line(&format!("open_note_window: building new note webview label={label}"));
     let build_res = builder.build();
+    #[cfg(target_os = "windows")]
+    if let Ok(win) = &build_res {
+        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
+        if let Ok(hwnd) = win.hwnd() {
+            // Cached note windows swap when the foreground app changes. A DWM
+            // transition can expose the desktop between two overlapping notes.
+            let disabled = 1i32;
+            // DWM reads a BOOL from this live value during the call.
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    windows::Win32::Foundation::HWND(hwnd.0),
+                    DWMWA_TRANSITIONS_FORCEDISABLED,
+                    (&disabled as *const i32).cast(),
+                    std::mem::size_of_val(&disabled) as u32,
+                );
+            }
+        }
+    }
     match &build_res {
         Ok(_) => crate::write_log_line(&format!("open_note_window: build OK label={label}")),
         Err(e) => crate::write_log_line(&format!("open_note_window: build FAILED label={label}: {e}")),
