@@ -27,8 +27,10 @@ pub fn save_visible(app: &AppHandle, requested_context: Option<&str>) -> Result<
     let active = state.active_context_id.lock().unwrap().clone().unwrap_or_else(|| "_global_only_".into());
     // Query the OS without holding the registry mutex: window callbacks also use it.
     let visible: HashSet<String> = app.webview_windows().into_iter()
-        .filter(|(_, window)| window.is_visible().unwrap_or(false))
-        .filter_map(|(label, _)| label.strip_prefix("note-").map(str::to_owned)).collect();
+        .filter_map(|(label, window)| {
+            let id = label.strip_prefix("note-")?;
+            window.is_visible().unwrap_or(false).then(|| id.to_owned())
+        }).collect();
     // Quitting an untouched background launch must not erase the previous session.
     // Permanent closes already prune persisted intent in Destroyed.
     if visible.is_empty() { return Ok(()); }

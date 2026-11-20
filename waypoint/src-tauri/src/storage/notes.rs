@@ -121,6 +121,16 @@ pub struct NoteSummary {
 fn read_title(mut reader: impl BufRead) -> std::io::Result<String> {
     let mut line = String::new();
     loop {
+        // Older notes can have many lines before their title. Skip complete
+        // lines together, leaving a possible heading or partial line for read_line.
+        let buffer = reader.fill_buf()?;
+        let before_hash = memchr::memchr(b'#', buffer).unwrap_or(buffer.len());
+        if let Some(end) = memchr::memrchr(b'\n', &buffer[..before_hash]) {
+            std::str::from_utf8(&buffer[..=end])
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+            reader.consume(end + 1);
+            continue;
+        }
         line.clear();
         if reader.read_line(&mut line)? == 0 { return Ok("Untitled".into()); }
         // Match str::lines used by full note reads, including CRLF and final lines.
@@ -490,6 +500,16 @@ mod tests {
         let mut reader = BufReader::new(std::io::Cursor::new(content.as_bytes()));
         assert_eq!(read_title(&mut reader).unwrap(), "Small title");
         assert!(reader.get_ref().position() <= 8192, "should only read the initial buffer");
+    }
+
+    #[test]
+    fn buffered_title_search_handles_split_headings_and_invalid_utf8() {
+        for capacity in 1..24 {
+            let read = |bytes: &[u8]| read_title(BufReader::with_capacity(capacity, bytes));
+            assert_eq!(read("第一行\r\nbody # inline\n## nested\n# 標題\r\n".as_bytes()).unwrap(), "標題");
+            assert_eq!(read(b"body\n\xff\n# title").unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+            assert_eq!(read(b"body\n# title\n\xff").unwrap(), "title");
+        }
     }
 
     #[test]

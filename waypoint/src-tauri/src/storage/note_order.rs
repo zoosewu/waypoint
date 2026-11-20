@@ -20,7 +20,6 @@ fn order_path(context_id: Option<&str>) -> PathBuf {
 pub fn load(context_id: Option<&str>) -> Vec<String> {
     let _access = super::context_access::read();
     let p = order_path(context_id);
-    if !p.exists() { return vec![]; }
     std::fs::read_to_string(&p)
         .ok()
         .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
@@ -67,7 +66,7 @@ where
 {
     let mut by_id: std::collections::HashMap<String, T> =
         notes.into_iter().map(|n| (id_of(&n).to_string(), n)).collect();
-    let mut out: Vec<T> = Vec::with_capacity(by_id.len() + order.len());
+    let mut out: Vec<T> = Vec::with_capacity(by_id.len());
     for id in order {
         if let Some(n) = by_id.remove(id) {
             out.push(n);
