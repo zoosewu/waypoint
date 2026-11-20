@@ -52,8 +52,8 @@ public static class WaypointForegroundTest {
         EnumWindows((hwnd, ignored) => { if (IsNote(hwnd, target)) result.Add(hwnd); return true; }, IntPtr.Zero);
         return result;
     }
-    static void Measure(IntPtr external, IntPtr source, IntPtr destination) {
-        if (source == IntPtr.Zero || destination == IntPtr.Zero || !IsWindowVisible(source) || IsWindowVisible(destination)) {
+    static void Measure(IntPtr external, List<IntPtr> source, List<IntPtr> destination) {
+        if (source.Count == 0 || destination.Count == 0 || !source.TrueForAll(IsWindowVisible) || destination.Exists(IsWindowVisible)) {
             Console.WriteLine("INVALID_START"); return;
         }
         if (timeBeginPeriod(1) != 0) { Console.WriteLine("TIMER_UNAVAILABLE"); return; }
@@ -62,14 +62,23 @@ public static class WaypointForegroundTest {
         // Keep pumping the Forms UI thread while the independent observer polls Win32.
         Task.Run(() => {
             try {
-                long hidden = -1, previous = 0, largestInterval = 0;
+                long hidden = -1, allHidden = -1, firstVisible = -1, allVisible = -1, previous = 0, largestInterval = 0;
                 while (timer.ElapsedMilliseconds < 5000) {
                     long now = timer.ElapsedTicks;
                     largestInterval = Math.Max(largestInterval, now - previous);
                     previous = now;
-                    if (!IsWindowVisible(source) && hidden < 0) hidden = now;
-                    if (IsWindowVisible(destination) && hidden >= 0) {
-                        Console.WriteLine("VISIBLE " + hidden + " " + timer.ElapsedTicks + " " + Stopwatch.Frequency + " " + largestInterval); return;
+                    if (allHidden < 0) {
+                        int count = 0;
+                        foreach (var handle in source) { if (IsWindowVisible(handle)) count++; }
+                        if (count < source.Count && hidden < 0) hidden = now;
+                        if (count == 0) allHidden = now;
+                    }
+                    int shown = 0;
+                    foreach (var handle in destination) { if (IsWindowVisible(handle)) shown++; }
+                    if (shown > 0 && firstVisible < 0) firstVisible = now;
+                    if (shown == destination.Count && allVisible < 0) allVisible = now;
+                    if (allHidden >= 0 && shown == destination.Count) {
+                        Console.WriteLine("VISIBLE " + hidden + " " + now + " " + Stopwatch.Frequency + " " + largestInterval + " " + (allHidden - hidden) + " " + (allVisible - firstVisible)); return;
                     }
                     System.Threading.Thread.Sleep(1);
                 }
@@ -123,7 +132,7 @@ public static class WaypointForegroundTest {
         var b = new Form { Text = "Waypoint Focus B", Width = 260, Height = 100, Left = 340, Top = 60, StartPosition = FormStartPosition.Manual };
         var timer = new Timer { Interval = 10 };
         Task<string> command = Task.Run(() => Console.ReadLine());
-        IntPtr noteA = IntPtr.Zero, noteB = IntPtr.Zero;
+        var noteA = new List<IntPtr>(); var noteB = new List<IntPtr>();
         var known = new HashSet<IntPtr>();
         timer.Tick += (sender, args) => {
             if (!command.IsCompleted) return;
@@ -134,15 +143,14 @@ public static class WaypointForegroundTest {
             else if (value == "baseline") { known.UnionWith(Notes(target)); Console.WriteLine("READY"); }
             else if (value == "capture-a" || value == "capture-b") {
                 var added = Notes(target); added.RemoveAll(known.Contains);
-                IntPtr handle = added.Count == 1 ? added[0] : IntPtr.Zero;
-                known.Add(handle);
-                if (value == "capture-a") noteA = handle; else noteB = handle;
-                Console.WriteLine(handle != IntPtr.Zero && noteA != noteB ? "CAPTURED" : "DENIED");
+                known.UnionWith(added);
+                if (value == "capture-a") noteA = added; else noteB = added;
+                Console.WriteLine("CAPTURED " + added.Count);
             }
             else if (value == "measure-a") Measure(a.Handle, noteB, noteA);
             else if (value == "measure-b") Measure(b.Handle, noteA, noteB);
-            else if (value == "pixel-a") MeasurePixel(a.Handle, noteB, true);
-            else if (value == "pixel-b") MeasurePixel(b.Handle, noteA, false);
+            else if (value == "pixel-a") MeasurePixel(a.Handle, noteB[0], true);
+            else if (value == "pixel-b") MeasurePixel(b.Handle, noteA[0], false);
             else if (value == "a?") CheckExternal(a.Handle, target);
             else if (value == "title") { b.Text = "Waypoint Focus Renamed"; Console.WriteLine("RENAMED"); }
             command = Task.Run(() => Console.ReadLine());

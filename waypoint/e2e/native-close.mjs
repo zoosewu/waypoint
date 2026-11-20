@@ -126,25 +126,32 @@ async function measureCachedSwitches(page, context, command, data) {
   const open = note => page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), note);
   const visible = note => page.evaluate(id => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: `note-${id}` }), note.id);
   await command('baseline', 'READY');
-  const a = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'waypoint focus a', title: 'Timing A' }));
-  await open(a);
-  await expect.poll(() => context.pages().some(view => view.url().includes(a.id))).toBe(true);
-  const viewA = context.pages().find(view => view.url().includes(a.id));
-  await command('capture-a', 'CAPTURED');
-  await command('b', 'FOCUSED');
-  await expect.poll(() => visible(a)).toBe(false);
-  const b = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'waypoint focus b', title: 'Timing B' }));
-  await open(b);
-  await command('capture-b', 'CAPTURED');
-  await expect.poll(() => context.pages().some(view => view.url().includes(b.id))).toBe(true);
-  const viewB = context.pages().find(view => view.url().includes(b.id));
-  for (const view of [viewA, viewB]) {
-    await expect(view.locator('.note-window')).toHaveAttribute('data-ready', 'true');
-    await view.evaluate(() => { window.__timedEditor = window.__waypointTiptapEditor; });
+  const groupSize = process.env.WAYPOINT_SWITCH_BENCHMARK === 'group' ? 3 : 1;
+  async function openGroup(target) {
+    const notes = [], views = [];
+    for (let i = 0; i < groupSize; i++) {
+      const note = await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('create_note', args),
+        { contextId: `waypoint focus ${target}`, title: `Timing ${target} ${i + 1}` });
+      await open(note);
+      await expect.poll(() => context.pages().some(view => view.url().includes(note.id))).toBe(true);
+      const view = context.pages().find(view => view.url().includes(note.id));
+      await expect(view.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+      await view.evaluate(() => { window.__timedEditor = window.__waypointTiptapEditor; });
+      notes.push(note);
+      views.push(view);
+    }
+    await command(`capture-${target}`, `CAPTURED ${groupSize}`);
+    return { notes, views };
   }
+  const groupA = await openGroup('a');
+  await command('b', 'FOCUSED');
+  for (const note of groupA.notes) await expect.poll(() => visible(note)).toBe(false);
+  const groupB = await openGroup('b');
   const samples = [];
   const pixels = process.env.WAYPOINT_SWITCH_BENCHMARK === 'pixel';
   if (pixels) {
+    const [a, b] = [groupA.notes[0], groupB.notes[0]];
+    const [viewA, viewB] = [groupA.views[0], groupB.views[0]];
     const [x, y] = await page.evaluate(label => window.__TAURI_INTERNALS__.invoke('cmd_get_window_position', { label }), `note-${b.id}`);
     await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('cmd_set_window_position', args), { label: `note-${a.id}`, x, y });
     for (const [view, color] of [[viewA, '#ff8000'], [viewB, '#0080ff']]) {
@@ -165,11 +172,15 @@ async function measureCachedSwitches(page, context, command, data) {
       continue;
     }
     const response = await command(`measure-${target}`);
-    expect(response).toMatch(/^VISIBLE \d+ \d+ \d+ \d+$/);
-    const [, hidden, visible, frequency, interval] = response.split(' ').map(Number);
-    if (i >= 4) samples.push({ target, switchMs: visible * 1000 / frequency, gapMs: (visible - hidden) * 1000 / frequency, largestPollMs: interval * 1000 / frequency });
+    expect(response).toMatch(/^VISIBLE \d+ \d+ \d+ \d+ \d+ \d+$/);
+    const [, hidden, visible, frequency, interval, sourceSpan, destinationSpan] = response.split(' ').map(Number);
+    if (i >= 4) samples.push({
+      target, switchMs: visible * 1000 / frequency, gapMs: (visible - hidden) * 1000 / frequency,
+      sourceHideSpanMs: sourceSpan * 1000 / frequency, destinationShowSpanMs: destinationSpan * 1000 / frequency,
+      largestPollMs: interval * 1000 / frequency,
+    });
   }
-  for (const view of [viewA, viewB]) {
+  for (const view of [...groupA.views, ...groupB.views]) {
     expect(await view.evaluate(() => Boolean(window.__timedEditor) && window.__timedEditor === window.__waypointTiptapEditor)).toBe(true);
   }
   if (pixels) {
@@ -178,7 +189,7 @@ async function measureCachedSwitches(page, context, command, data) {
     return;
   }
   await writeFile(path.join(data, 'switch-timings.json'), JSON.stringify(samples, null, 2));
-  for (const key of ['switchMs', 'gapMs', 'largestPollMs']) {
+  for (const key of ['switchMs', 'gapMs', 'sourceHideSpanMs', 'destinationShowSpanMs', 'largestPollMs']) {
     const values = samples.map(sample => sample[key]).sort((a, b) => a - b);
     const percentile = fraction => values[Math.ceil(values.length * fraction) - 1].toFixed(1);
     console.log(`${key} (n=${values.length}): p50=${percentile(0.5)} p95=${percentile(0.95)} max=${percentile(1)} ms`);
@@ -223,7 +234,7 @@ async function verifyForeground(page, context, appPid, readLogs, data) {
     expect(readLogs()).toContain('foreground wakeup: WinEventHook installed');
     await command('a', 'FOCUSED');
     await expect.poll(active).toBe('waypoint focus a');
-    if (['1', 'pixel'].includes(process.env.WAYPOINT_SWITCH_BENCHMARK)) {
+    if (['1', 'pixel', 'group'].includes(process.env.WAYPOINT_SWITCH_BENCHMARK)) {
       await measureCachedSwitches(page, context, command, data);
       return;
     }

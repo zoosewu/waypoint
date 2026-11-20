@@ -71,6 +71,8 @@ npm run test:native-close
 
 要檢查桌面實際呈現的顏色，將 `WAYPOINT_SWITCH_BENCHMARK` 設為 `pixel`。測試將兩篇筆記放在同一位置，各自加上不同顏色的標記。每次切換先確認中央像素是來源標記，切換後持續取樣至目的標記出現後 100 ms，請保持測試筆記中央可見。結果存於 `foreground/switch-pixels.json`。其中 `gaps` 計算採到第三種顏色的連續區段，`gapMs` 是這些區段的估計總時間，`reversals` 計算目的標記出現後又變色的次數。取樣間隔內的短暫變化可能漏記。
 
+將 `WAYPOINT_SWITCH_BENCHMARK` 設為 `group` 可以測量每組三篇區域筆記。測試在兩組之間切換，確認六個編輯器都持續重用。`sourceHideSpanMs` 從來源第一篇隱藏算到來源整組隱藏，`destinationShowSpanMs` 從目的第一篇可見算到目的整組可見。`gapMs` 涵蓋從來源第一篇隱藏到切換完成的時間，這段期間仍可能有部分筆記可見。
+
 ## Windows 新建筆記視窗量測
 
 在 PowerShell 設定 `$env:WAYPOINT_NATIVE_CASE='note-startup'`，執行 `npm run test:native-close`。案例在已啟動的 Waypoint 中逐篇開啟全新 WebView2 視窗，每篇包含 48 個 Markdown 小節。從送出開窗要求起，分別記錄標題出現在 DOM 與正文可編輯的時間，並驗證 48 個標題皆已解析。每輪暖身兩篇，接著量測八篇，結果寫到隔離目錄的 `note-startup/note-startup.json`。應用程式啟動與螢幕實際繪製時間須另行量測。
