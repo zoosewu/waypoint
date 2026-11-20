@@ -57,7 +57,7 @@ npm run test:native-close
 
 第十二個情境使用可見及隱藏快取的區域筆記，先改名建立舊名稱，再驗證 app.json 唯讀造成刪除失敗時，編輯器實例、待存文字、設定及重啟紀錄均保留。解除唯讀後暫停目標筆記的儲存回報，檢查刪除尚未完成時會拒絕新增、重複刪除與改名；同時讓另一篇全域筆記儲存失敗，確認不阻擋目標刪除。成功後檢查只有目標視窗關閉、別名／重啟紀錄清理、舊名稱與目前名稱的過期正文／排序／session／開窗要求不會重建舊資料，且可明確建立同名 context。此情境只刪除 `.tools/native-close-*` 中的隔離資料。
 
-預設執行全部十四個情境。`WAYPOINT_NATIVE_CASE=switch-saves` 計算各筆記在切換時的儲存回報，並驗證移出快取前若寫入失敗，可在原視窗仍可見時重試。`foreground` 使用兩個原生視窗，在筆記儲存回報暫停時切回原程式。`move` 驗證搬移失敗後的編輯與重試。其他有效值為 `context-delete`、`settings`、`startup-close`、`success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`、`context-rename`。
+預設執行全部十五個情境。`WAYPOINT_NATIVE_CASE=restart-batch` 會載入含有已刪除筆記的啟動快照，驗證其餘的全域與區域筆記都能顯示正文。`switch-saves` 計算各筆記在切換時的儲存回報，並驗證移出快取前若寫入失敗，可在原視窗仍可見時重試。`foreground` 使用兩個原生視窗，在筆記儲存回報暫停時切回原程式。`move` 驗證搬移失敗後的編輯與重試。其他有效值為 `context-delete`、`settings`、`startup-close`、`success`、`content-retry`、`settings-retry`、`session`、`rename-copy`、`load-retry`、`suspend-source`、`context-rename`。
 
 可用 `WAYPOINT_BINARY` 指定另一份測試 binary。測試啟動獨立的資料目錄及 WebView2 profile，只向該次啟動的 PID 傳送原生關窗訊息，並在結束時清理自己的程序。資料與 log 留在 repository 的 `.tools/native-close-*`，方便失敗分析。測試會暫時開啟本機 CDP 連接埠，僅供此隔離測試使用。這項測試驗證原生關窗事件，不等同於所有平台的鍵盤 Alt+F4／視窗管理員行為已驗證。
 

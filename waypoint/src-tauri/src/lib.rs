@@ -263,9 +263,9 @@ pub fn run() {
             // 依序開回之前的筆記視窗，並視需要叫出列表。讀完即刪檔。
             if let Some(snapshot) = storage::app_session::take() {
                 write_log_line(&format!("restoring {} notes from app_session", snapshot.open_notes.len()));
-                for n in &snapshot.open_notes {
-                    let _ = hotkey::open_note_window(app.handle(), &n.note_id, n.context_id.as_deref());
-                }
+                hotkey::restore_note_windows(app.handle(), snapshot.open_notes.iter().map(|n| {
+                    (n.note_id.as_str(), n.context_id.as_deref())
+                }));
                 if snapshot.list_open {
                     let _ = hotkey::open_list_window(app.handle());
                 }

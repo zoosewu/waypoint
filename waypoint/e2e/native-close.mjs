@@ -672,7 +672,16 @@ async function runCase(mode) {
     fontSize: 19, opacity: 0.8, passthrough: false, hotkey: 'LegacyKey', future: { keep: true },
   });
   await writeFile(path.join(noteDir, 'settings.json'), mode === 'load-retry' ? 'broken JSON' : initialSettings);
-  await writeFile(path.join(data, 'app_session.json'), JSON.stringify({ openNotes: [{ noteId: id, contextId: null }], listOpen: false }));
+  const openNotes = [{ noteId: id, contextId: null }];
+  if (mode === 'restart-batch') {
+    openNotes.push({ noteId: 'missing-at-restart', contextId: 'native-session' });
+    const regionalDir = path.join(data, 'contexts', 'native-session', 'regional-at-restart');
+    await mkdir(regionalDir, { recursive: true });
+    await writeFile(path.join(regionalDir, 'content.md'), '# Regional restart\nRegional body');
+    await writeFile(path.join(regionalDir, 'settings.json'), initialSettings);
+    openNotes.push({ noteId: 'regional-at-restart', contextId: 'native-session' });
+  }
+  await writeFile(path.join(data, 'app_session.json'), JSON.stringify({ openNotes, listOpen: false }));
   const appConfigPath = path.join(data, 'app.json');
   await writeFile(appConfigPath, JSON.stringify({
     hotkey: 'Ctrl+Shift+Space', passthroughHotkey: 'Ctrl+Shift+Q', futureApp: true,
@@ -707,6 +716,9 @@ async function runCase(mode) {
       // WebView2 can expose a browser endpoint while the restored page is still being created.
       const targets = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) }).then(response => response.json());
       expect(targets.some(target => target.type === 'page' && target.url.includes(id))).toBe(true);
+      if (mode === 'restart-batch') {
+        expect(targets.some(target => target.type === 'page' && target.url.includes('regional-at-restart'))).toBe(true);
+      }
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 1000 });
     }).toPass({ timeout: 30000 });
     const context = browser.contexts()[0];
@@ -724,6 +736,17 @@ async function runCase(mode) {
     await expect(page.locator('.tiptap-editor')).toBeVisible();
     await expect(page.locator('.note-window')).toHaveAttribute('data-ready', 'true');
 
+    if (mode === 'restart-batch') {
+      for (const [noteId, body] of [[id, 'Native body'], ['regional-at-restart', 'Regional body']]) {
+        await expect.poll(() => context.pages().some(view => view.url().includes(`noteId=${noteId}`))).toBe(true);
+        const view = context.pages().find(view => view.url().includes(`noteId=${noteId}`));
+        await expect(view.locator('.tiptap-editor')).toContainText(body);
+        expect(await view.evaluate(label => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label }), `note-${noteId}`)).toBe(true);
+      }
+      expect(context.pages().some(view => view.url().includes('noteId=missing-at-restart'))).toBe(false);
+      console.log('PASS: restart restores global and regional editors across a missing session entry');
+      return;
+    }
     if (mode === 'foreground') {
       await expect.poll(() => context.pages().some(candidate => candidate.url().includes('view=list'))).toBe(true);
       await verifyForeground(page, context, app.pid, () => logs, data);
@@ -940,7 +963,7 @@ async function runCase(mode) {
 }
 
 console.log(`Isolated test artifacts: ${artifacts}`);
-const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings', 'context-delete', 'move', 'switch-saves'];
+const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings', 'context-delete', 'move', 'switch-saves', 'restart-batch'];
 const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
 if (selectedCase && ![...cases, 'note-startup', 'edit-burst'].includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
 for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);

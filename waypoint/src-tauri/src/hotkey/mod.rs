@@ -145,7 +145,7 @@ fn run_hotkey_cycle(app: &AppHandle) {
         }
 }
 
-/// 還原上次 session：讀 current context 的 session.json，open_note_window 每個 saved note。
+/// 讀取目前 context 的 session.json，依序還原區域與全域筆記。
 /// 同樣放 Rust 端避免 frontend race（按下 hotkey 的瞬間，frontend 還沒處理完上次的請求就被
 /// 下個請求蓋掉，會造成 list/note 不同步開關）。
 fn restore_notes_from_session(app: &AppHandle) {
@@ -157,14 +157,11 @@ fn restore_notes_from_session(app: &AppHandle) {
             "restore_notes_from_session: key={} ctx_n={} global_n={}",
             session_key, sess.open_context_notes.len(), sess.open_global_notes.len()
         ));
-        if let Some(ctx) = active_ctx.as_deref() {
-            for note_id in &sess.open_context_notes {
-                let _ = open_note_window(app, note_id, Some(ctx));
-            }
-        }
-        for note_id in &sess.open_global_notes {
-            let _ = open_note_window(app, note_id, None);
-        }
+        let regional = active_ctx.as_deref().into_iter().flat_map(|ctx| {
+            sess.open_context_notes.iter().map(move |id| (id.as_str(), Some(ctx)))
+        });
+        let globals = sess.open_global_notes.iter().map(|id| (id.as_str(), None));
+        restore_note_windows(app, regional.chain(globals));
     }
 }
 
@@ -276,8 +273,15 @@ pub fn collapse_all_waypoint_windows(app: &AppHandle) {
     let _ = app.emit("waypoint://collapsed", ());
 }
 
-pub fn open_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>) -> tauri::Result<()> {
-    build_note_window(app, note_id, context_id, true)
+pub fn restore_note_windows<'a>(app: &AppHandle, notes: impl Iterator<Item = (&'a str, Option<&'a str>)>) {
+    let mut opened = false;
+    for (id, context) in notes {
+        if build_note_window(app, id, context, true).is_ok() {
+            opened = true;
+        }
+    }
+    // Refresh all taskbar entries once, including when only part of the session survived.
+    if opened { crate::taskbar::refresh_taskbar_visibility(app); }
 }
 
 fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, focus: bool) -> tauri::Result<()> {
@@ -312,8 +316,6 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
         win.show()?;
         app.state::<AppState>().window_cache.lock().unwrap().forget(note_id);
         if focus { force_raise(&win); }
-        // re-show 也要 refresh_taskbar_visibility：避免 collapse 後重開 note 工作列消失。
-        crate::taskbar::refresh_taskbar_visibility(app);
         return Ok(());
     }
     let Some(instance) = app.state::<crate::commands::flush::FlushRequests>().prepare(&label, focus) else { return Ok(()) };
@@ -396,7 +398,6 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
     if !focus && app.state::<crate::commands::flush::FlushRequests>().focus_requested(&label) {
         if let Some(win) = app.get_webview_window(&label) { force_raise(&win); }
     }
-    crate::taskbar::refresh_taskbar_visibility(app);
     Ok(())
 }
 
@@ -404,7 +405,9 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
 // webview 會 deadlock 原 webview 的 IPC，造成兩邊白屏。
 #[tauri::command]
 pub async fn cmd_open_note_window(app: AppHandle, note_id: String, context_id: Option<String>) -> Result<(), String> {
-    open_note_window(&app, &note_id, context_id.as_deref()).map_err(|e| e.to_string())
+    build_note_window(&app, &note_id, context_id.as_deref(), true).map_err(|e| e.to_string())?;
+    crate::taskbar::refresh_taskbar_visibility(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -418,6 +421,7 @@ pub async fn cmd_restore_note_window(app: AppHandle, note_id: String, context_id
     };
     if !allowed() { return Ok(false); }
     build_note_window(&app, &note_id, context_id.as_deref(), false).map_err(|error| error.to_string())?;
+    crate::taskbar::refresh_taskbar_visibility(&app);
     // The detector or a collapse can change state while native creation is in progress.
     if !allowed() {
         if let Some(context) = context_id.as_ref() {
