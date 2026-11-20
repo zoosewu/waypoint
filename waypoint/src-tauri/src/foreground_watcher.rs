@@ -75,7 +75,7 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
     ));
     let mut wakeup = wakeup::FocusWakeup::new();
     let mut diagnostics = diagnostics::Diagnostics::new(std::env::var("WAYPOINT_FOREGROUND_DIAGNOSTICS").as_deref() == Ok("1"));
-    let mut config_cache = crate::storage::config_cache::ConfigCache::default();
+    let mut config_cache = crate::storage::config_cache::ConfigCache::new(crate::storage::paths::app_config_path());
     loop {
         let event = wakeup.wait(Duration::from_millis(200));
         let detected = get_focused_window();
@@ -94,7 +94,7 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
             continue;
         }
         let access = crate::storage::context_access::read();
-        let config = config_cache.get(&crate::storage::paths::app_config_path());
+        let config = config_cache.get();
         let ctx_id = derive_context_id(&info, config);
         if ctx_id.is_empty() {
             continue;
@@ -107,7 +107,7 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
         let mode_active = state.active_mode.load(std::sync::atomic::Ordering::SeqCst);
         let changed = {
             let mut active = state.active_context_id.lock().unwrap();
-            *state.active_window_info.lock().unwrap() = Some(info.clone());
+            *state.active_window_info.lock().unwrap() = Some(info);
             if active.as_deref() == Some(&ctx_id) {
                 false
             } else {

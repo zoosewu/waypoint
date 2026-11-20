@@ -234,6 +234,18 @@ async function verifyForeground(page, context, appPid, readLogs, data) {
     await command('title', 'RENAMED');
     await expect.poll(active).toBe('waypoint focus renamed');
     expect(readLogs()).toContain('active-context-changed: emit ctx_id=waypoint focus renamed source=poll');
+    // A stationary window must pick up external configuration edits on a fallback poll.
+    const configPath = path.join(data, 'app.json');
+    const originalConfig = await readFile(configPath, 'utf8');
+    const changedConfig = JSON.parse(originalConfig);
+    changedConfig.contexts.powershell.matchBy = 'process';
+    await writeFile(configPath, JSON.stringify(changedConfig));
+    try {
+      await expect.poll(active).toBe('powershell');
+    } finally {
+      await writeFile(configPath, originalConfig);
+    }
+    await expect.poll(active).toBe('waypoint focus renamed');
     // Own WebView focus retains the last external context.
     // Exercise the app's own explicit-open path; the helper only observes its
     // native foreground HWND and does not force focus across processes.

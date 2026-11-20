@@ -3,8 +3,9 @@ use std::collections::HashMap;
 /// Normalize a raw process name to a canonical context id.
 /// Rules: strip .exe suffix (case-insensitive), lowercase all.
 pub fn normalize_process_name(raw: &str) -> String {
-    let lower = raw.to_lowercase();
-    lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
+    let mut lower = raw.to_lowercase();
+    if lower.ends_with(".exe") { lower.truncate(lower.len() - 4); }
+    lower
 }
 
 /// Resolve a normalized context id through the alias map.
