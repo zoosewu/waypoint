@@ -52,7 +52,7 @@ pub fn load_session(context_id: &str) -> Result<Session, WaypointError> {
 
 #[cfg(test)]
 fn save_session(context_id: &str, session: &Session) -> Result<(), WaypointError> {
-    update(context_id, Some(session.open_context_notes.clone()), session.open_global_notes.clone())
+    update(context_id, Some(session.open_context_notes.clone()), &session.open_global_notes)
 }
 
 fn read_raw(path: &std::path::Path) -> Result<Session, WaypointError> {
@@ -64,18 +64,17 @@ fn read_raw(path: &std::path::Path) -> Result<Session, WaypointError> {
 }
 
 /// A missing regional snapshot preserves cached/previous context intent.
-pub fn update(context_id: &str, context_notes: Option<Vec<String>>, global_notes: Vec<String>) -> Result<(), WaypointError> {
+pub fn update(context_id: &str, context_notes: Option<Vec<String>>, global_notes: &[String]) -> Result<(), WaypointError> {
     let _access = super::context_access::read();
     let path = session_path(context_id);
     let lock = super::atomic_file::lock_for(&path);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     let mut session = read_raw(&path)?;
-    let previous = session.clone();
+    let globals_changed = session.open_global_notes != global_notes;
+    if !globals_changed && context_notes.as_ref().is_none_or(|notes| notes == &session.open_context_notes) { return Ok(()); }
     if let Some(notes) = context_notes { session.open_context_notes = notes; }
-    session.open_global_notes = global_notes;
-    if session != previous {
-        super::atomic_file::write(&path, &serde_json::to_vec_pretty(&session)?)?;
-    }
+    if globals_changed { session.open_global_notes = global_notes.to_vec(); }
+    super::atomic_file::write(&path, &serde_json::to_vec_pretty(&session)?)?;
     Ok(())
 }
 
@@ -194,7 +193,7 @@ mod tests {
         let (_dir, _guard) = setup();
         let path = session_path("editor");
         super::super::atomic_file::write(&path, br#"{"openContextNotes":["cached"],"openGlobalNotes":["old"],"future":true}"#).unwrap();
-        update("editor", None, vec!["new".into()]).unwrap();
+        update("editor", None, &["new".into()]).unwrap();
         let session = read_raw(&path).unwrap();
         assert_eq!(session.open_context_notes, vec!["cached"]);
         assert_eq!(session.open_global_notes, vec!["new"]);
@@ -202,10 +201,27 @@ mod tests {
     }
 
     #[test]
+    fn unchanged_snapshot_preserves_bytes_and_explicit_empty_clears_regional_notes() {
+        let (_dir, _guard) = setup();
+        let path = session_path("editor");
+        let original = br#"{"future":{"version":3},"openContextNotes":["a"],"openGlobalNotes":["g"]}"#;
+        super::super::atomic_file::write(&path, original).unwrap();
+        let globals = ["g".to_owned()];
+        update("editor", None, &globals).unwrap();
+        update("editor", Some(vec!["a".into()]), &globals).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        update("editor", Some(vec![]), &globals).unwrap();
+        let session = read_raw(&path).unwrap();
+        assert!(session.open_context_notes.is_empty());
+        assert_eq!(session.open_global_notes, globals);
+        assert_eq!(session.extra["future"]["version"], 3);
+    }
+
+    #[test]
     fn permanent_close_removes_global_intent_in_every_context_but_keeps_other_notes() {
         let (_dir, _guard) = setup();
         for context in ["editor", "browser", "_global_only_"] {
-            update(context, Some(vec!["local".into()]), vec!["closed".into(), "keep".into()]).unwrap();
+            update(context, Some(vec!["local".into()]), &["closed".into(), "keep".into()]).unwrap();
         }
         forget_note(None, "closed").unwrap();
         forget_note(Some("editor"), "local").unwrap();
@@ -221,7 +237,7 @@ mod tests {
         let (_dir, _guard) = setup();
         let path = session_path("editor");
         super::super::atomic_file::write(&path, b"{invalid").unwrap();
-        assert!(update("editor", Some(vec![]), vec![]).is_err());
+        assert!(update("editor", Some(vec![]), &[]).is_err());
         assert_eq!(std::fs::read_to_string(path).unwrap(), "{invalid");
     }
 }

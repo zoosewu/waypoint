@@ -41,13 +41,13 @@ pub fn save_visible(app: &AppHandle, requested_context: Option<&str>) -> Result<
     if !state.active_mode.load(std::sync::atomic::Ordering::SeqCst) { return Ok(()); }
     // Destruction prunes sessions under this same mutex, so a stale visibility query
     // cannot reinsert an already closed note after its persisted intent was removed.
-    let (contexts, globals) = partition_visible(&notes, &visible);
+    let (mut contexts, globals) = partition_visible(&notes, &visible);
     let keys: BTreeSet<String> = if let Some(context) = requested_context {
         [context].into_iter().collect()
     } else { contexts.keys().cloned().chain([active]).collect() };
     for key in keys {
-        let context_notes = if key == "_global_only_" { Some(Vec::new()) } else { contexts.get(&key).cloned() };
-        crate::storage::session::update(&key, context_notes, globals.clone())?;
+        let context_notes = if key == "_global_only_" { Some(Vec::new()) } else { contexts.remove(&key) };
+        crate::storage::session::update(&key, context_notes, &globals)?;
     }
     Ok(())
 }

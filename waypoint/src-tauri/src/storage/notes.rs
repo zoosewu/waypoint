@@ -66,12 +66,15 @@ pub fn update_settings(context_id: Option<&str>, note_id: &str, patch: NoteSetti
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
     if !dir.is_dir() { return Err(WaypointError::NoteNotFound(note_id.into())); }
     let mut settings = read_settings_file(&dir)?;
-    let previous = settings.clone();
+    let changed = patch.font_size.is_some_and(|v| v != settings.font_size)
+        || patch.opacity.is_some_and(|v| v != settings.opacity)
+        || patch.window_bounds.as_ref().is_some_and(|v| Some(v) != settings.window_bounds.as_ref())
+        || patch.passthrough.is_some_and(|v| v != settings.passthrough);
     if let Some(value) = patch.font_size { settings.font_size = value; }
     if let Some(value) = patch.opacity { settings.opacity = value; }
     if let Some(value) = patch.window_bounds { settings.window_bounds = Some(value); }
     if let Some(value) = patch.passthrough { settings.passthrough = value; }
-    if settings != previous { write_settings_file(&dir, &settings)?; }
+    if changed { write_settings_file(&dir, &settings)?; }
     Ok(settings)
 }
 
