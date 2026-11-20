@@ -29,13 +29,18 @@ fn is_shell_class(class: &str) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-pub fn get_focused_window() -> Option<FocusedWindowInfo> {
+mod process_name;
+
+#[cfg(target_os = "windows")]
+pub fn focused_window_reader() -> impl FnMut() -> Option<FocusedWindowInfo> {
+    let mut process = None;
+    move || get_focused_window(&mut process)
+}
+
+#[cfg(target_os = "windows")]
+fn get_focused_window(process: &mut Option<process_name::CachedProcess>) -> Option<FocusedWindowInfo> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
-    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-    use std::ffi::OsString;
-    use std::os::windows::ffi::OsStringExt;
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
     unsafe {
         let hwnd = GetForegroundWindow();
@@ -47,9 +52,7 @@ pub fn get_focused_window() -> Option<FocusedWindowInfo> {
         let mut class_buf = [0u16; 256];
         let class_len = GetClassNameW(hwnd, &mut class_buf);
         if class_len > 0 {
-            let class = OsString::from_wide(&class_buf[..class_len as usize])
-                .to_string_lossy()
-                .to_string();
+            let class = String::from_utf16_lossy(&class_buf[..class_len as usize]);
             if is_shell_class(&class) {
                 return None;
             }
@@ -57,32 +60,11 @@ pub fn get_focused_window() -> Option<FocusedWindowInfo> {
 
         let mut title_buf = [0u16; 512];
         let len = GetWindowTextW(hwnd, &mut title_buf);
-        let window_title = OsString::from_wide(&title_buf[..len as usize])
-            .to_string_lossy()
-            .to_string();
+        let window_title = String::from_utf16_lossy(&title_buf[..len as usize]);
 
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        // RAII closes the process handle on success and on every early return.
-        let process = OwnedHandle::from_raw_handle(handle.0);
-
-        let mut name_buf = [0u16; 512];
-        let mut size = name_buf.len() as u32;
-        windows::Win32::System::Threading::QueryFullProcessImageNameW(
-            windows::Win32::Foundation::HANDLE(process.as_raw_handle()),
-            windows::Win32::System::Threading::PROCESS_NAME_WIN32,
-            windows::core::PWSTR(name_buf.as_mut_ptr()),
-            &mut size,
-        ).ok()?;
-
-        let full_path = OsString::from_wide(&name_buf[..size as usize])
-            .to_string_lossy()
-            .to_string();
-        let process_name = std::path::Path::new(&full_path)
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or(full_path);
+        let process_name = process_name::resolve(process, pid)?;
 
         Some(FocusedWindowInfo { process_name, window_title, pid: Some(pid) })
     }

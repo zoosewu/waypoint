@@ -731,6 +731,9 @@ async function runCase(mode) {
       if (mode === 'restart-batch') {
         expect(targets.some(target => target.type === 'page' && target.url.includes('regional-at-restart'))).toBe(true);
       }
+      if (mode === 'foreground') {
+        expect(targets.some(target => target.type === 'page' && target.url.includes('view=list'))).toBe(true);
+      }
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 1000 });
     }).toPass({ timeout: 30000 });
     const context = browser.contexts()[0];
