@@ -849,6 +849,10 @@ async function runCase(mode) {
       expect(await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_restore_note_window', { noteId: note.id, contextId: note.contextId }), regional)).toBe(false);
       expect(context.pages().some(candidate => candidate.url().includes(regional.id))).toBe(false);
       console.log('PASS: stale regional restore is rejected before creating a WebView');
+      const missing = { noteId: 'missing-global-note', contextId: null };
+      expect(await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('cmd_restore_note_window', args), missing)).toBe(false);
+      await expect(page.evaluate(args => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', args), missing)).rejects.toThrow(/筆記已不存在/);
+      expect(context.pages().some(candidate => candidate.url().includes(missing.noteId))).toBe(false);
       await page.evaluate(async () => {
         const invoke = window.__TAURI_INTERNALS__.invoke;
         await Promise.all([

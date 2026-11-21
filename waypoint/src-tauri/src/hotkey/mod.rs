@@ -276,7 +276,7 @@ pub fn collapse_all_waypoint_windows(app: &AppHandle) {
 pub fn restore_note_windows<'a>(app: &AppHandle, notes: impl Iterator<Item = (&'a str, Option<&'a str>)>) {
     let mut opened = false;
     for (id, context) in notes {
-        if build_note_window(app, id, context, true).is_ok() {
+        if matches!(build_note_window(app, id, context, true), Ok(true)) {
             opened = true;
         }
     }
@@ -284,22 +284,28 @@ pub fn restore_note_windows<'a>(app: &AppHandle, notes: impl Iterator<Item = (&'
     if opened { crate::taskbar::refresh_taskbar_visibility(app); }
 }
 
-fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, focus: bool) -> tauri::Result<()> {
+// A passive restore can be skipped when its context or note is already gone.
+fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, focus: bool) -> tauri::Result<bool> {
     let label = format!("note-{}", note_id);
     // 記錄 noteId→contextId，給 on_window_event 在 close-requested 時用
     let context = {
         let _access = crate::storage::context_access::read();
+        let state = app.state::<AppState>();
+        let context = crate::commands::notes::resolve_context(app, context_id)
+            .map_err(|error| tauri::Error::Io(std::io::Error::other(error.to_string())))?;
+        if !focus && !can_restore_note(state.active_mode.load(Ordering::SeqCst), state.active_context_id.lock().unwrap().as_deref(), context.as_deref()) {
+            return Ok(false);
+        }
+        if !crate::storage::notes::note_exists(context.as_deref(), note_id) {
+            if !focus { return Ok(false); }
+            return Err(tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "筆記已不存在，請重新整理列表。")));
+        }
         if app.state::<crate::note_close::CloseRequests>().pending(note_id) {
             return Err(tauri::Error::Io(std::io::Error::other("筆記正在關閉或搬移，請稍後重試。")));
         }
-        let context = crate::commands::notes::resolve_context(app, context_id)
+        state.ensure_context_not_deleting(context.as_deref())
             .map_err(|error| tauri::Error::Io(std::io::Error::other(error.to_string())))?;
-        app.state::<AppState>().ensure_context_not_deleting(context.as_deref())
-            .map_err(|error| tauri::Error::Io(std::io::Error::other(error.to_string())))?;
-        if !crate::storage::notes::note_exists(context.as_deref(), note_id) {
-            return Err(tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "筆記已不存在，請重新整理列表。")));
-        }
-        app.state::<AppState>().open_notes_context.lock().unwrap().insert(note_id.to_string(), context.clone());
+        state.open_notes_context.lock().unwrap().insert(note_id.to_string(), context.clone());
         context
     };
     let context_id = context.as_deref();
@@ -316,9 +322,9 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
         win.show()?;
         app.state::<AppState>().window_cache.lock().unwrap().forget(note_id);
         if focus { force_raise(&win); }
-        return Ok(());
+        return Ok(true);
     }
-    let Some(instance) = app.state::<crate::commands::flush::FlushRequests>().prepare(&label, focus) else { return Ok(()) };
+    let Some(instance) = app.state::<crate::commands::flush::FlushRequests>().prepare(&label, focus) else { return Ok(true) };
     let mut route = tauri::Url::parse("https://waypoint.invalid/").unwrap();
     route.query_pairs_mut().append_pair("view", "note").append_pair("noteId", note_id);
     route.query_pairs_mut().append_pair("instance", &instance);
@@ -398,7 +404,7 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
     if !focus && app.state::<crate::commands::flush::FlushRequests>().focus_requested(&label) {
         if let Some(win) = app.get_webview_window(&label) { force_raise(&win); }
     }
-    Ok(())
+    Ok(true)
 }
 
 // async：見 tray::cmd_open_help 的註解。WebView2 上 sync command + 同步建
@@ -419,8 +425,9 @@ pub async fn cmd_restore_note_window(app: AppHandle, note_id: String, context_id
         can_restore_note(state.active_mode.load(Ordering::SeqCst), state.active_context_id.lock().unwrap().as_deref(), context.as_deref())
             && crate::storage::notes::note_exists(context.as_deref(), &note_id)
     };
-    if !allowed() { return Ok(false); }
-    build_note_window(&app, &note_id, context_id.as_deref(), false).map_err(|error| error.to_string())?;
+    if !build_note_window(&app, &note_id, context_id.as_deref(), false).map_err(|error| error.to_string())? {
+        return Ok(false);
+    }
     crate::taskbar::schedule_taskbar_refresh(&app);
     // The detector or a collapse can change state while native creation is in progress.
     if !allowed() {
