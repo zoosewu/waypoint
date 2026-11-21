@@ -825,11 +825,17 @@ async function runCase(mode) {
       await writeFile(path.join(linkedDir, '.waypoint-staged', 'content.md'), '# Staged');
       await writeFile(path.join(linkedDir, 'ordinary-file'), 'ignored');
       await symlink(noteDir, path.join(linkedDir, 'linked-note'), 'junction');
-      for (const cmd of ['list_note_summaries', 'list_notes']) {
-        const notes = await page.evaluate(args => window.__TAURI_INTERNALS__.invoke(args.cmd, { contextId: args.contextId }), { cmd, contextId: linkedContext });
-        expect(notes.map(note => [note.id, note.title])).toEqual([['linked-note', 'Original']]);
+      await symlink(noteDir, path.join(linkedDir, 'a-second-link'), 'junction');
+      async function expectLinkedOrder(ids) {
+        for (const cmd of ['list_note_summaries', 'list_notes']) {
+          const notes = await page.evaluate(args => window.__TAURI_INTERNALS__.invoke(args.cmd, { contextId: args.contextId }), { cmd, contextId: linkedContext });
+          expect(notes.map(note => [note.id, note.title])).toEqual(ids.map(id => [id, 'Original']));
+        }
       }
-      console.log('PASS: both list APIs follow directory junctions and exclude ordinary files and staged notes');
+      await expectLinkedOrder(['a-second-link', 'linked-note']);
+      await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('set_note_order', { contextId, order: ['linked-note', 'missing', 'linked-note'] }), linkedContext);
+      await expectLinkedOrder(['linked-note', 'a-second-link']);
+      console.log('PASS: both list APIs order linked notes and exclude ordinary files and staged notes');
       const wrongContext = `native-stale-${Date.now()}`;
       const regional = await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('create_note', { contextId, title: 'Must stay closed' }), wrongContext);
       expect(await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_restore_note_window', { noteId: note.id, contextId: note.contextId }), regional)).toBe(false);

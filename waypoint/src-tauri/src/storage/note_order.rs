@@ -35,7 +35,7 @@ pub fn save(context_id: Option<&str>, order: &[String]) -> Result<(), WaypointEr
     Ok(())
 }
 
-fn update(context_id: Option<&str>, change: impl FnOnce(&mut Vec<String>)) -> Result<(), WaypointError> {
+fn update(context_id: Option<&str>, change: impl FnOnce(&mut Vec<String>) -> bool) -> Result<(), WaypointError> {
     let _access = super::context_access::read();
     let path = order_path(context_id);
     let lock = super::atomic_file::lock_for(&path);
@@ -45,25 +45,39 @@ fn update(context_id: Option<&str>, change: impl FnOnce(&mut Vec<String>)) -> Re
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(error) => return Err(error.into()),
     };
-    let previous = order.clone();
-    change(&mut order);
-    if order != previous { super::atomic_file::write(&path, &serde_json::to_vec(&order)?)?; }
+    if change(&mut order) { super::atomic_file::write(&path, &serde_json::to_vec(&order)?)?; }
     Ok(())
 }
 
 pub fn append(context_id: Option<&str>, id: &str) -> Result<(), WaypointError> {
-    update(context_id, |order| { if !order.iter().any(|entry| entry == id) { order.push(id.to_string()); } })
+    update(context_id, |order| {
+        if order.iter().any(|entry| entry == id) { return false; }
+        order.push(id.to_owned());
+        true
+    })
 }
 
 pub fn remove(context_id: Option<&str>, id: &str) -> Result<(), WaypointError> {
-    update(context_id, |order| order.retain(|entry| entry != id))
+    update(context_id, |order| {
+        let previous_len = order.len();
+        order.retain(|entry| entry != id);
+        order.len() != previous_len
+    })
 }
 
 /// 將 order 應用到 note 列表：依 order 排序；order 外的 note 附加在尾端（穩定）。
-pub fn apply_order<T, F>(order: &[String], notes: Vec<T>, id_of: F) -> Vec<T>
+pub fn apply_order<T, F>(order: &[String], mut notes: Vec<T>, id_of: F) -> Vec<T>
 where
     F: Fn(&T) -> &str,
 {
+    if order.is_empty() {
+        // A stable sort after reversing keeps the last note for duplicate IDs,
+        // matching the replacement behavior of the custom-order map below.
+        notes.reverse();
+        notes.sort_by(|a, b| id_of(a).cmp(id_of(b)));
+        notes.dedup_by(|a, b| id_of(a) == id_of(b));
+        return notes;
+    }
     let mut by_id: std::collections::HashMap<String, T> =
         notes.into_iter().map(|n| (id_of(&n).to_string(), n)).collect();
     let mut out: Vec<T> = Vec::with_capacity(by_id.len());
@@ -116,10 +130,29 @@ mod tests {
     }
 
     #[test]
+    fn default_order_sorts_ids_and_keeps_the_last_value_for_duplicates() {
+        let notes = vec![("z", 1), ("a", 2), ("z", 3), ("b", 4)];
+        assert_eq!(apply_order(&[], notes, |note| note.0), vec![("a", 2), ("b", 4), ("z", 3)]);
+    }
+
+    #[test]
     fn apply_order_ignores_unknown_ids() {
         let notes = vec!["a", "b"];
         let out = apply_order(&["x".into(), "a".into(), "y".into()], notes, |s| s);
         assert_eq!(out, vec!["a", "b"]);
+    }
+
+    #[test]
+    fn unchanged_membership_preserves_bytes_and_remove_cleans_legacy_duplicates() {
+        let (_dir, _guard) = setup();
+        let path = order_path(None);
+        let original = br#"[ "a", "b", "a" ]"#;
+        super::super::atomic_file::write(&path, original).unwrap();
+        append(None, "a").unwrap();
+        remove(None, "missing").unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), original);
+        remove(None, "a").unwrap();
+        assert_eq!(load(None), vec!["b"]);
     }
 
     #[test]
