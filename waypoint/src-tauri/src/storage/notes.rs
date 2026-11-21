@@ -142,6 +142,17 @@ fn read_title(mut reader: impl BufRead) -> std::io::Result<String> {
     }
 }
 
+fn listed_note_id(entry: &std::fs::DirEntry) -> Option<String> {
+    let id = entry.file_name().into_string().ok()?;
+    if id.starts_with(".waypoint-") { return None; }
+    // The directory listing normally supplies the type. Follow links as before.
+    let is_dir = match entry.file_type() {
+        Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+        _ => entry.path().is_dir(),
+    };
+    is_dir.then_some(id)
+}
+
 pub fn list_note_summaries(context_id: Option<&str>) -> Result<Vec<NoteSummary>, WaypointError> {
     let _access = super::context_access::read();
     let dir = match context_id { Some(ctx) => context_dir(ctx), None => global_dir() };
@@ -149,9 +160,7 @@ pub fn list_note_summaries(context_id: Option<&str>) -> Result<Vec<NoteSummary>,
     let mut summaries = vec![];
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
-        if !entry.path().is_dir() { continue; }
-        let Some(id) = entry.file_name().to_str().map(str::to_owned) else { continue };
-        if id.starts_with(".waypoint-") { continue; }
+        let Some(id) = listed_note_id(&entry) else { continue };
         let title = std::fs::File::open(entry.path().join("content.md")).and_then(|file| read_title(BufReader::new(file)));
         if let Ok(title) = title {
             summaries.push(NoteSummary { id, context_id: context_id.map(str::to_owned), title });
@@ -190,8 +199,12 @@ pub fn read_note(context_id: Option<&str>, note_id: &str) -> Result<Note, Waypoi
     if !dir.exists() {
         return Err(WaypointError::NoteNotFound(note_id.to_string()));
     }
+    read_note_from_dir(&dir, context_id, note_id)
+}
+
+fn read_note_from_dir(dir: &Path, context_id: Option<&str>, note_id: &str) -> Result<Note, WaypointError> {
     let content = std::fs::read_to_string(dir.join("content.md"))?;
-    let settings = read_settings_file(&dir)?;
+    let settings = read_settings_file(dir)?;
     let title = title_from_content(&content);
     Ok(Note {
         id: note_id.to_string(),
@@ -278,13 +291,9 @@ pub fn list_notes(context_id: Option<&str>) -> Result<Vec<Note>, WaypointError> 
     let mut notes = vec![];
     for entry in std::fs::read_dir(&dir)? {
         let entry = entry?;
-        let path = entry.path();
-        if path.is_dir() {
-            let Some(note_id) = entry.file_name().to_str().map(str::to_owned) else { continue };
-            if note_id.starts_with(".waypoint-") { continue; }
-            if let Ok(note) = read_note(context_id, &note_id) {
-                notes.push(note);
-            }
+        let Some(note_id) = listed_note_id(&entry) else { continue };
+        if let Ok(note) = read_note_from_dir(&entry.path(), context_id, &note_id) {
+            notes.push(note);
         }
     }
     // 套用使用者自訂順序（拖曳排序）；新 note 附加尾端。

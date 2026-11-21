@@ -2,7 +2,7 @@
 import { chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, writeFile, readFile, readdir, rmdir, chmod } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, readdir, rmdir, chmod, symlink } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -819,6 +819,17 @@ async function runCase(mode) {
       const summaries = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_note_summaries', { contextId: null }));
       expect(summaries).toEqual([{ id, contextId: null, title: 'Original' }]);
       console.log('PASS: native list summary contains only identity, context, and title');
+      const linkedContext = 'native-linked-list';
+      const linkedDir = path.join(data, 'contexts', linkedContext);
+      await mkdir(path.join(linkedDir, '.waypoint-staged'), { recursive: true });
+      await writeFile(path.join(linkedDir, '.waypoint-staged', 'content.md'), '# Staged');
+      await writeFile(path.join(linkedDir, 'ordinary-file'), 'ignored');
+      await symlink(noteDir, path.join(linkedDir, 'linked-note'), 'junction');
+      for (const cmd of ['list_note_summaries', 'list_notes']) {
+        const notes = await page.evaluate(args => window.__TAURI_INTERNALS__.invoke(args.cmd, { contextId: args.contextId }), { cmd, contextId: linkedContext });
+        expect(notes.map(note => [note.id, note.title])).toEqual([['linked-note', 'Original']]);
+      }
+      console.log('PASS: both list APIs follow directory junctions and exclude ordinary files and staged notes');
       const wrongContext = `native-stale-${Date.now()}`;
       const regional = await page.evaluate(contextId => window.__TAURI_INTERNALS__.invoke('create_note', { contextId, title: 'Must stay closed' }), wrongContext);
       expect(await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_restore_note_window', { noteId: note.id, contextId: note.contextId }), regional)).toBe(false);
