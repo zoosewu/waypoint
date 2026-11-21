@@ -11,7 +11,7 @@ export interface ListSnapshot {
 interface Dependencies {
   getActive(): Promise<Context>;
   list(context: Context): Promise<NoteSummary[]>;
-  loadSession(context: string): Promise<Session>;
+  loadSession(context: string, includeGlobals: boolean): Promise<Session>;
   suspend(ids: string[], context: Context, preserveSession: boolean, expectedTarget: string): Promise<boolean>;
   restore(id: string, context: Context): Promise<unknown>;
   publish(snapshot: ListSnapshot): void;
@@ -84,7 +84,9 @@ export function createListController(api: Dependencies) {
         const [globals, notes, session] = await Promise.all([
           refreshGlobals ? api.list(null) : Promise.resolve(snapshot.globals),
           target ? api.list(target) : Promise.resolve([]),
-          api.loadSession(key(target)),
+          restoreGlobals || (target !== null && shouldRestoreRegion)
+            ? api.loadSession(key(target), restoreGlobals)
+            : undefined,
         ]);
         if (!await targetStillCurrent(target)) continue;
         // Prefetch before hiding editors: a failed read leaves the current view intact.
@@ -107,7 +109,7 @@ export function createListController(api: Dependencies) {
         publish();
         if (restoreRegion) {
           regionIncomplete = true;
-          for (const id of target ? session.openContextNotes : []) {
+          for (const id of target ? session?.openContextNotes ?? [] : []) {
             if (!current()) break;
             if (closed.has(id) || snapshot.openNotes.includes(id)) continue;
             // Native restore validates the active context before and after showing the window.
@@ -124,7 +126,7 @@ export function createListController(api: Dependencies) {
           regionIncomplete = false;
         }
         if (restoreGlobals) {
-          for (const id of session.openGlobalNotes) {
+          for (const id of session?.openGlobalNotes ?? []) {
             if (!current()) break;
             if (closed.has(id) || snapshot.openGlobals.includes(id)) continue;
             const restored = await api.restore(id, null);

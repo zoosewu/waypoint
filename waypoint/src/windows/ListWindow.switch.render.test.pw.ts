@@ -33,6 +33,7 @@ test("context switches preserve global windows and ignore duplicate events", asy
     await state.callbacks[state.listeners["waypoint://active-context-changed"]]({ payload: "b" });
   });
   const calls = await page.evaluate(() => (window as any).__switchTest.calls as { cmd: string; args: any }[]);
+  expect(calls.filter(call => call.cmd === "load_session").map(call => call.args)).toEqual([{ contextId: "b", includeGlobals: false }]);
   expect(calls.filter(call => call.cmd === "cmd_suspend_note_windows").map(call => call.args.noteIds)).toEqual([["local-a"]]);
   expect(calls.some(call => call.cmd === "cmd_close_note_window")).toBe(false);
   expect(calls.filter(call => call.cmd === "cmd_restore_note_window").map(call => call.args.noteId)).toEqual(["local-b"]);

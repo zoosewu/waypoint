@@ -879,6 +879,15 @@ async function runCase(mode) {
     // The edits under test are made only after this handshake, not before it.
     await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_suspend_note_windows', { noteIds: [] }));
     if (mode === 'session') {
+      const original = await readFile(sessionPath, 'utf8');
+      const sessions = await page.evaluate(async () => {
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        const regional = await invoke('load_session', { contextId: 'native-session', includeGlobals: false });
+        const full = await invoke('load_session', { contextId: 'native-session' });
+        return [regional, full];
+      });
+      expect(sessions.map(session => session.openGlobalNotes)).toEqual([[], [id]]);
+      expect(await readFile(sessionPath, 'utf8')).toBe(original);
       await page.getByTitle('收起全部並儲存', { exact: true }).click();
       await expect.poll(() => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: 'note-native-close-note' }))).toBe(false);
       const before = await readFile(sessionPath, 'utf8');

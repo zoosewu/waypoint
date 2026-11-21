@@ -40,7 +40,7 @@ export const context = {
 };
 
 export const session = {
-  load: (contextId: string) => invoke<Session>("load_session", { contextId }),
+  load: (contextId: string, includeGlobals = true) => invoke<Session>("load_session", { contextId, includeGlobals }),
   save: (contextId: string, sess: Session) =>
     invoke<void>("save_session", { contextId, sess }),
 };

@@ -152,7 +152,7 @@ fn restore_notes_from_session(app: &AppHandle) {
     let state = app.state::<AppState>();
     let active_ctx = state.active_context_id.lock().unwrap().clone();
     let session_key = state.session_key(active_ctx.as_deref().unwrap_or("_global_only_"));
-    if let Ok(sess) = crate::storage::session::load_session(&session_key) {
+    if let Ok(sess) = crate::storage::session::load_session(&session_key, true) {
         crate::write_log_line(&format!(
             "restore_notes_from_session: key={} ctx_n={} global_n={}",
             session_key, sess.open_context_notes.len(), sess.open_global_notes.len()

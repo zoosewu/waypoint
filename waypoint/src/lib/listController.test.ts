@@ -13,7 +13,7 @@ function setup() {
   const api = {
     getActive: vi.fn(async () => active),
     list: vi.fn(async (context: string | null): Promise<NoteSummary[]> => [{ id: context ?? "global", contextId: context, title: context ?? "Global" }]),
-    loadSession: vi.fn(async (context: string) => ({ openContextNotes: [`local-${context}`], openGlobalNotes: ["global"] })),
+    loadSession: vi.fn(async (context: string, includeGlobals: boolean) => ({ openContextNotes: [`local-${context}`], openGlobalNotes: includeGlobals ? ["global"] : [] })),
     suspend: vi.fn(async (..._args: unknown[]) => true),
     restore: vi.fn(async (_id: string, _context: string | null) => true),
     publish: vi.fn((snapshot: ListSnapshot) => { snapshots.push(snapshot); }),
@@ -24,6 +24,23 @@ function setup() {
 }
 
 describe("list coordination", () => {
+  it("loads only the session membership needed by the requested operation", async () => {
+    const { api, controller, setActive } = setup();
+    await controller.shown();
+    expect(api.loadSession.mock.calls).toEqual([["a", true]]);
+    api.loadSession.mockClear();
+    await controller.request({ reload: true });
+    expect(api.loadSession).not.toHaveBeenCalled();
+    setActive("b");
+    await controller.request();
+    expect(api.loadSession.mock.calls).toEqual([["b", false]]);
+    api.loadSession.mockClear();
+    setActive(null);
+    await controller.request();
+    expect(api.loadSession).not.toHaveBeenCalled();
+    await controller.shown();
+    expect(api.loadSession.mock.calls).toEqual([["_global_only_", true]]);
+  });
   it("a deletion's complete redirect snapshot preserves unrelated renamed editors", async () => {
     const { api, controller, snapshots, setActive } = setup();
     await controller.request({ restore: true });

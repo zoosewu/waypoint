@@ -13,9 +13,10 @@ pub struct Session {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-pub fn load_session(context_id: &str) -> Result<Session, WaypointError> {
+pub fn load_session(context_id: &str, include_globals: bool) -> Result<Session, WaypointError> {
     let _access = super::context_access::read();
     let mut sess = read_raw(&session_path(context_id))?;
+    if !include_globals { sess.open_global_notes.clear(); }
     let raw_ctx_n = sess.open_context_notes.len();
     let raw_global_n = sess.open_global_notes.len();
     // 過濾不存在的 note；log 被砍掉的 id 用來抓 session 資料跟 filesystem 不一致 bug
@@ -133,7 +134,7 @@ mod tests {
     #[test]
     fn load_returns_empty_when_no_file() {
         let (_dir, _guard) = setup();
-        let s = load_session("steam").unwrap();
+        let s = load_session("steam", true).unwrap();
         assert!(s.open_context_notes.is_empty());
         assert!(s.open_global_notes.is_empty());
     }
@@ -151,7 +152,10 @@ mod tests {
             ..Default::default()
         };
         save_session("steam", &session).unwrap();
-        let loaded = load_session("steam").unwrap();
+        let regional = load_session("steam", false).unwrap();
+        assert_eq!(regional.open_context_notes, session.open_context_notes);
+        assert!(regional.open_global_notes.is_empty());
+        let loaded = load_session("steam", true).unwrap();
         assert_eq!(loaded.open_context_notes, vec![n1.id, n2.id]);
         assert_eq!(loaded.open_global_notes, vec![g1.id]);
     }
@@ -169,7 +173,7 @@ mod tests {
         };
         save_session("ctx", &s).unwrap();
 
-        let loaded = load_session("ctx").unwrap();
+        let loaded = load_session("ctx", true).unwrap();
         assert_eq!(loaded.open_context_notes, vec![alive_id]);
         assert!(loaded.open_global_notes.is_empty());
     }
@@ -184,7 +188,7 @@ mod tests {
         };
         save_session("steam", &session).unwrap();
         clear_session("steam").unwrap();
-        let loaded = load_session("steam").unwrap();
+        let loaded = load_session("steam", true).unwrap();
         assert!(loaded.open_context_notes.is_empty());
     }
 
