@@ -165,7 +165,15 @@ async function measureCachedSwitches(page, context, command, data) {
   for (let i = 0; i < 28; i++) {
     const target = i % 2 === 0 ? 'a' : 'b';
     if (pixels) {
-      const response = await command(`pixel-${target}`);
+      let response = await command(`pixel-${target}`);
+      // The initial DOM marker may still be waiting for its first desktop paint.
+      // SOURCE_MARKER_MISSING is returned before the helper changes focus.
+      if (i === 0 && response === 'SOURCE_MARKER_MISSING') {
+        await expect.poll(async () => {
+          response = await command(`pixel-${target}`);
+          return response;
+        }).not.toBe('SOURCE_MARKER_MISSING');
+      }
       expect(response).toMatch(/^PIXEL \d+ \d+ \d+ \d+ \d+$/);
       const [, gaps, reversals, gapTicks, interval, frequency] = response.split(' ').map(Number);
       if (i >= 4) samples.push({ target, gaps, reversals, gapMs: gapTicks * 1000 / frequency, largestPollMs: interval * 1000 / frequency });

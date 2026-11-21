@@ -11,8 +11,6 @@
   import { createSubscriptions } from "../lib/subscriptions";
 
   let currentContextId: string | null = null;
-  let openGlobalNoteIds: string[] = [];
-  let openContextNoteIds: string[] = [];
   let actionError = "";
   let listenerError = "";
   let retryAction: () => Promise<void> = async () => {};
@@ -28,8 +26,6 @@
       activeContextId.set(snapshot.contextId);
       if ($globalNotes !== snapshot.globals) globalNotes.set(snapshot.globals);
       if ($contextNotes !== snapshot.notes) contextNotes.set(snapshot.notes);
-      openGlobalNoteIds = snapshot.openGlobals;
-      openContextNoteIds = snapshot.openNotes;
     },
     error(error) {
       actionError = `載入／切換失敗：${errorMessage(error)}`;
@@ -128,7 +124,6 @@
     {/if}
     <GlobalSection
       notes={$globalNotes}
-      openNoteIds={openGlobalNoteIds}
       on:opened={(e) => handleNoteOpened(e.detail.noteId, e.detail.isGlobal)}
       on:changed={reloadLists}
     />
@@ -137,7 +132,6 @@
       <ContextSection
         contextId={currentContextId}
         notes={$contextNotes}
-        openNoteIds={openContextNoteIds}
         on:opened={(e) => handleNoteOpened(e.detail.noteId, e.detail.isGlobal)}
         on:changed={reloadLists}
       />

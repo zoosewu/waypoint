@@ -1,12 +1,11 @@
 use tauri::{AppHandle, Manager};
 
 #[cfg(target_os = "windows")]
-pub fn refresh_after_restore(app: &AppHandle) {
+pub fn schedule_taskbar_refresh(app: &AppHandle) {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
-    // Passive restores arrive one IPC at a time. The taskbar can catch up after
-    // the notes appear, without reapplying every window's tab between editors.
+    // Coalesce the outgoing and incoming windows during a context switch.
     static PENDING: AtomicBool = AtomicBool::new(false);
     if PENDING.swap(true, Ordering::AcqRel) { return; }
     let app = app.clone();
@@ -23,7 +22,7 @@ pub fn refresh_after_restore(app: &AppHandle) {
             if revision == crate::storage::app_config::revision() {
                 apply_taskbar_visibility(&main, setting);
             } else {
-                refresh_after_restore(&main);
+                schedule_taskbar_refresh(&main);
             }
         }).is_err() {
             PENDING.store(false, Ordering::Release);
@@ -32,7 +31,7 @@ pub fn refresh_after_restore(app: &AppHandle) {
 }
 
 #[cfg(not(target_os = "windows"))]
-pub use refresh_taskbar_visibility as refresh_after_restore;
+pub use refresh_taskbar_visibility as schedule_taskbar_refresh;
 
 fn should_show_taskbar(setting_on: bool, mut visibility: impl Iterator<Item = bool>) -> bool {
     setting_on && visibility.any(|visible| visible)

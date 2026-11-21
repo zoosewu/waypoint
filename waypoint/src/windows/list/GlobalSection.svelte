@@ -5,7 +5,6 @@
   import { createEventDispatcher } from "svelte";
 
   export let notes: NoteSummary[] = [];
-  export let openNoteIds: string[] = [];
 
   const dispatch = createEventDispatcher<{
     opened: { noteId: string; isGlobal: boolean };
@@ -54,7 +53,6 @@
   {#each notes as note (note.id)}
     <NoteItem
       {note}
-      isOpen={openNoteIds.includes(note.id)}
       on:opened={handleOpened}
       on:changed={() => dispatch("changed")}
       on:dragstart={onDragstart}

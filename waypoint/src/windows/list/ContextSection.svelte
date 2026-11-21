@@ -8,7 +8,6 @@
 
   export let contextId: string;
   export let notes: NoteSummary[] = [];
-  export let openNoteIds: string[] = [];
 
   const dispatch = createEventDispatcher();
 
@@ -125,7 +124,6 @@
   {#each notes as note (note.id)}
     <NoteItem
       {note}
-      isOpen={openNoteIds.includes(note.id)}
       on:opened={handleOpened}
       on:changed={() => dispatch("changed")}
       on:dragstart={onDragstart}
