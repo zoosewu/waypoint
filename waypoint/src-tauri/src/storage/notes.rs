@@ -45,9 +45,10 @@ fn note_lock(dir: &Path) -> Arc<Mutex<()>> {
     lock
 }
 
-fn read_settings_file(dir: &Path) -> Result<NoteSettings, WaypointError> {
+fn read_settings_file(dir: &Path, note_id: &str) -> Result<NoteSettings, WaypointError> {
     match std::fs::read_to_string(dir.join("settings.json")) {
         Ok(text) => Ok(serde_json::from_str(&text)?),
+        Err(_) if !dir.is_dir() => Err(WaypointError::NoteNotFound(note_id.into())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(NoteSettings::default()),
         Err(error) => Err(error.into()),
     }
@@ -64,8 +65,7 @@ pub fn update_settings(context_id: Option<&str>, note_id: &str, patch: NoteSetti
     let dir = note_dir(context_id, note_id);
     let lock = note_lock(&dir);
     let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
-    if !dir.is_dir() { return Err(WaypointError::NoteNotFound(note_id.into())); }
-    let mut settings = read_settings_file(&dir)?;
+    let mut settings = read_settings_file(&dir, note_id)?;
     let changed = patch.font_size.is_some_and(|v| v != settings.font_size)
         || patch.opacity.is_some_and(|v| v != settings.opacity)
         || patch.window_bounds.as_ref().is_some_and(|v| Some(v) != settings.window_bounds.as_ref())
@@ -204,7 +204,7 @@ pub fn read_note(context_id: Option<&str>, note_id: &str) -> Result<Note, Waypoi
 
 fn read_note_from_dir(dir: &Path, context_id: Option<&str>, note_id: &str) -> Result<Note, WaypointError> {
     let content = std::fs::read_to_string(dir.join("content.md"))?;
-    let settings = read_settings_file(dir)?;
+    let settings = read_settings_file(dir, note_id)?;
     let title = title_from_content(&content);
     Ok(Note {
         id: note_id.to_string(),
@@ -219,8 +219,7 @@ fn read_note_from_dir(dir: &Path, context_id: Option<&str>, note_id: &str) -> Re
 pub fn read_settings(context_id: Option<&str>, note_id: &str) -> Result<NoteSettings, WaypointError> {
     let _access = super::context_access::read();
     let dir = note_dir(context_id, note_id);
-    if !dir.is_dir() { return Err(WaypointError::NoteNotFound(note_id.to_string())); }
-    read_settings_file(&dir)
+    read_settings_file(&dir, note_id)
 }
 
 pub fn save_content(context_id: Option<&str>, note_id: &str, content: &str) -> Result<(), WaypointError> {
@@ -525,6 +524,24 @@ mod tests {
     }
 
     #[test]
+    fn absent_settings_use_defaults_only_in_an_existing_note_directory() {
+        let (_dir, _guard) = setup();
+        let note = create_note(None, "Legacy").unwrap();
+        let path = note_dir(None, &note.id).join("settings.json");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(read_settings(None, &note.id).unwrap(), NoteSettings::default());
+        update_settings(None, &note.id, NoteSettingsPatch::default()).unwrap();
+        assert!(!path.exists());
+        update_settings(None, &note.id, NoteSettingsPatch { font_size: Some(24), ..Default::default() }).unwrap();
+        assert_eq!(read_settings(None, &note.id).unwrap().font_size, 24);
+        std::fs::write(note_dir(None, "ordinary-file"), "").unwrap();
+        for id in ["absent", "ordinary-file"] {
+            assert!(matches!(read_settings(None, id), Err(WaypointError::NoteNotFound(missing)) if missing == id));
+            assert!(matches!(update_settings(None, id, NoteSettingsPatch::default()), Err(WaypointError::NoteNotFound(missing)) if missing == id));
+        }
+    }
+
+    #[test]
     fn native_settings_read_does_not_load_or_validate_the_body() {
         let (_dir, _guard) = setup();
         let note = create_note(None, "Bounds").unwrap();
@@ -731,7 +748,7 @@ mod tests {
         assert_eq!(settings.font_size, 24);
         assert_eq!(settings.hotkey.as_deref(), Some("Alt+N"));
         assert_eq!(settings.extra["future"]["enabled"], true);
-        let loaded = read_settings_file(&dir).unwrap();
+        let loaded = read_settings_file(&dir, &note.id).unwrap();
         assert_eq!(loaded, settings);
     }
 
@@ -750,7 +767,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ invalid");
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
-        assert!(read_settings_file(path.parent().unwrap()).is_err());
+        assert!(read_settings_file(path.parent().unwrap(), &note.id).is_err());
     }
 
     #[test]
