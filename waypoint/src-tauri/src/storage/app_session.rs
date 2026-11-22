@@ -45,9 +45,6 @@ pub fn take() -> Option<AppSession> {
     let path = app_session_path();
     let lock = super::atomic_file::lock_for(&path);
     let _guard = lock.lock().ok()?;
-    if !path.exists() {
-        return None;
-    }
     let content = std::fs::read_to_string(&path).ok()?;
     let mut sess: AppSession = serde_json::from_str(&content).ok()?;
     sess.open_notes.retain(|r| crate::storage::notes::note_exists(r.context_id.as_deref(), &r.note_id));

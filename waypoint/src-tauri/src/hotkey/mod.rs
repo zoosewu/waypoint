@@ -274,14 +274,26 @@ pub fn collapse_all_waypoint_windows(app: &AppHandle) {
 }
 
 pub fn restore_note_windows<'a>(app: &AppHandle, notes: impl Iterator<Item = (&'a str, Option<&'a str>)>) {
-    let mut opened = false;
-    for (id, context) in notes {
-        if matches!(build_note_window(app, id, context, true), Ok(true)) {
-            opened = true;
-        }
-    }
+    let opened = restore_distinct_notes(notes, |id, context| {
+        matches!(build_note_window(app, id, context, true), Ok(true))
+    });
     // Refresh all taskbar entries once, including when only part of the session survived.
     if opened { crate::taskbar::refresh_taskbar_visibility(app); }
+}
+
+fn restore_distinct_notes<'a>(
+    notes: impl Iterator<Item = (&'a str, Option<&'a str>)>,
+    mut open: impl FnMut(&'a str, Option<&'a str>) -> bool,
+) -> bool {
+    let mut opened = HashSet::new();
+    for (id, context) in notes {
+        // The native window label is based on the ID. A stale context must
+        // not prevent a later entry for the same ID from opening successfully.
+        if !opened.contains(id) && open(id, context) {
+            opened.insert(id);
+        }
+    }
+    !opened.is_empty()
 }
 
 // A passive restore can be skipped when its context or note is already gone.
@@ -725,6 +737,18 @@ pub async fn cmd_restart_app(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_restore_retries_failed_entries_and_skips_already_opened_windows() {
+        let entries = [("a", Some("stale")), ("b", None), ("a", Some("current")), ("b", None), ("a", None)];
+        let mut attempts = Vec::new();
+        assert!(restore_distinct_notes(entries.into_iter(), |id, ctx| {
+            attempts.push((id, ctx));
+            ctx != Some("stale")
+        }));
+        assert_eq!(attempts, entries[..3]);
+        assert!(!restore_distinct_notes(entries.into_iter(), |_, _| false));
+    }
 
     #[test]
     fn passive_restore_requires_active_mode_and_matching_regional_context() {

@@ -723,6 +723,7 @@ async function runCase(mode) {
     await writeFile(path.join(regionalDir, 'content.md'), '# Regional restart\nRegional body');
     await writeFile(path.join(regionalDir, 'settings.json'), initialSettings);
     openNotes.push({ noteId: 'regional-at-restart', contextId: 'native-session' });
+    openNotes.push({ noteId: id, contextId: null });
   }
   await writeFile(path.join(data, 'app_session.json'), JSON.stringify({ openNotes, listOpen: false }));
   const appConfigPath = path.join(data, 'app.json');
@@ -801,7 +802,8 @@ async function runCase(mode) {
       }
       expect(context.pages().some(view => view.url().includes('noteId=missing-at-restart'))).toBe(false);
       expect(context.pages().some(view => view.url().includes('noteId=file-at-restart'))).toBe(false);
-      console.log('PASS: restart restores global and regional editors while skipping missing notes and ordinary files');
+      expect(context.pages().filter(view => view.url().includes(`noteId=${id}`))).toHaveLength(1);
+      console.log('PASS: restart restores both editors from a snapshot containing duplicate, missing and ordinary-file entries');
       return;
     }
     if (mode === 'foreground') {
