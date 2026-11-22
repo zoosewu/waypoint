@@ -925,13 +925,16 @@ async function runCase(mode) {
       await page.getByTitle('收起全部並儲存', { exact: true }).click();
       await expect.poll(() => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: 'note-native-close-note' }))).toBe(false);
       const before = await readFile(sessionPath, 'utf8');
+      const hiddenSettings = await readFile(path.join(noteDir, 'settings.json'), 'utf8');
+      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_collapse_all'));
+      expect(await readFile(path.join(noteDir, 'settings.json'), 'utf8')).toBe(hiddenSettings);
       await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('save_session', { contextId: 'native-session', sess: { openContextNotes: [], openGlobalNotes: [] } }));
       expect(await readFile(sessionPath, 'utf8')).toBe(before);
       expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_restore_note_window', { noteId: 'native-close-note', contextId: null }))).toBe(false);
       expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: 'note-native-close-note' }))).toBe(false);
       await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: 'native-close-note', contextId: null }));
       await expect(page.locator('.title-input')).toBeVisible();
-      console.log('PASS: collapse works without a list, and stale hidden-session save is ignored');
+      console.log('PASS: repeated collapse preserves hidden note settings and stale saves preserve the session');
     }
     if (mode === 'suspend-source') {
       const regional = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('create_note', { contextId: 'native-source', title: 'Regional input' }));

@@ -206,23 +206,27 @@ pub fn collapse_all_waypoint_windows(app: &AppHandle) {
     let state = app.state::<AppState>();
     // Invalidate passive restores before collecting/hiding windows.
     state.active_mode.store(false, Ordering::SeqCst);
-    let windows = app.webview_windows();
+    let mut windows = app.webview_windows();
     // hide 前先把 note 視窗目前的位置/尺寸寫進 settings.json。
     // 舊行為：CollapseAll 只 hide，不存 geometry → 第一次建立筆記後用 hotkey
     // 收起/呼出，restore 的位置變回 builder 預設（v0.2.33 Steam Deck 使用者
     // 回報「要按 X 才會記位置」）。close-requested 路徑已做這件事；hotkey
     // 收起路徑同步保持一致。
-    for (label, window) in &windows {
+    windows.retain(|label, window| {
         if let Some(note_id) = label.strip_prefix("note-") {
-            if window.is_visible().unwrap_or(false) {
-                save_geometry_to_settings(window, note_id);
+            match window.is_visible() {
+                Ok(false) => return false,
+                Ok(true) => save_geometry_to_settings(window, note_id),
+                // If visibility is unknown, still attempt to hide the window.
+                Err(_) => {}
             }
+            true
+        } else {
+            label == "list"
         }
-    }
-    for (label, window) in &windows {
-        if label.starts_with("note-") || label == "list" {
-            let _ = window.hide();
-        }
+    });
+    for window in windows.values() {
+        let _ = window.hide();
     }
     *state.list_window_open.lock().unwrap() = false;
     crate::taskbar::refresh_taskbar_visibility(app);
