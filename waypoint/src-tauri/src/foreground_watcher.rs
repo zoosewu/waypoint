@@ -127,10 +127,10 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
         };
         drop(access);
         if changed && mode_active {
+            let _ = app.emit("waypoint://active-context-changed", ctx_id);
             crate::write_log_line(&format!(
                 "active-context-changed: emit ctx_id={ctx_id} source={}", if event { "event" } else { "poll" }
             ));
-            let _ = app.emit("waypoint://active-context-changed", ctx_id);
         } else if changed {
             crate::write_log_line(&format!(
                 "active-context-changed: SKIP (inactive) ctx_id={ctx_id}"

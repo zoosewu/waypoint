@@ -47,15 +47,23 @@ fn waypoint_log_path() -> Option<std::path::PathBuf> {
 
 pub(crate) fn write_log_line(msg: &str) {
     if let Some(p) = waypoint_log_path() {
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
-            let _ = writeln!(f, "[{}] {}", chrono_like_now(), msg);
-        }
+        let _ = append_log_line(&p, msg);
     }
     eprintln!("[waypoint] {msg}");
+}
+
+fn append_log_line(path: &std::path::Path, msg: &str) -> std::io::Result<()> {
+    use std::io::{ErrorKind, Write};
+    let open = || std::fs::OpenOptions::new().create(true).append(true).open(path);
+    let mut file = match open() {
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let Some(dir) = path.parent() else { return Err(error) };
+            std::fs::create_dir_all(dir)?;
+            open()?
+        }
+        result => result?,
+    };
+    file.write_all(format!("[{}] {msg}\n", chrono_like_now()).as_bytes())
 }
 
 fn chrono_like_now() -> String {
@@ -323,6 +331,31 @@ mod tests {
     use super::*;
 
     use std::ffi::OsStr;
+
+    #[test]
+    fn concurrent_log_appends_create_the_directory_and_preserve_complete_lines() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("logs").join("today.log");
+        let path = path.as_path();
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for worker in 0..4 {
+                let start = &start;
+                scope.spawn(move || {
+                    start.wait();
+                    for entry in 0..20 {
+                        append_log_line(path, &format!("{worker}/{entry}")).unwrap();
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(path).unwrap();
+        let mut messages: Vec<_> = text.lines().map(|line| line.split_once("] ").unwrap().1).collect();
+        let mut expected: Vec<_> = (0..4).flat_map(|w| (0..20).map(move |i| format!("{w}/{i}"))).collect();
+        messages.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(messages, expected);
+    }
 
     #[test]
     fn log_path_prefers_xdg_state_home() {

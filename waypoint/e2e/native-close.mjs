@@ -252,7 +252,7 @@ async function verifyForeground(page, context, appPid, readLogs, data) {
     await expect.poll(() => readLogs().slice(before)).toContain('active-context-changed: emit ctx_id=waypoint focus b source=event');
     await command('title', 'RENAMED');
     await expect.poll(active).toBe('waypoint focus renamed');
-    expect(readLogs()).toContain('active-context-changed: emit ctx_id=waypoint focus renamed source=poll');
+    await expect.poll(readLogs).toContain('active-context-changed: emit ctx_id=waypoint focus renamed source=poll');
     // A stationary window must pick up external configuration edits on a fallback poll.
     const configPath = path.join(data, 'app.json');
     const originalConfig = await readFile(configPath, 'utf8');
