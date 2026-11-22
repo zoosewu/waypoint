@@ -716,6 +716,8 @@ async function runCase(mode) {
   const openNotes = [{ noteId: id, contextId: null }];
   if (mode === 'restart-batch') {
     openNotes.push({ noteId: 'missing-at-restart', contextId: 'native-session' });
+    await writeFile(path.join(data, 'global', 'file-at-restart'), 'ordinary file');
+    openNotes.push({ noteId: 'file-at-restart', contextId: null });
     const regionalDir = path.join(data, 'contexts', 'native-session', 'regional-at-restart');
     await mkdir(regionalDir, { recursive: true });
     await writeFile(path.join(regionalDir, 'content.md'), '# Regional restart\nRegional body');
@@ -798,7 +800,8 @@ async function runCase(mode) {
         expect(await view.evaluate(label => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label }), `note-${noteId}`)).toBe(true);
       }
       expect(context.pages().some(view => view.url().includes('noteId=missing-at-restart'))).toBe(false);
-      console.log('PASS: restart restores global and regional editors across a missing session entry');
+      expect(context.pages().some(view => view.url().includes('noteId=file-at-restart'))).toBe(false);
+      console.log('PASS: restart restores global and regional editors while skipping missing notes and ordinary files');
       return;
     }
     if (mode === 'foreground') {

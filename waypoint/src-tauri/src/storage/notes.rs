@@ -172,7 +172,7 @@ pub fn list_note_summaries(context_id: Option<&str>) -> Result<Vec<NoteSummary>,
 
 pub fn note_exists(context_id: Option<&str>, note_id: &str) -> bool {
     let _access = super::context_access::read();
-    note_dir(context_id, note_id).exists()
+    note_dir(context_id, note_id).is_dir()
 }
 
 pub fn create_note(context_id: Option<&str>, title: &str) -> Result<Note, WaypointError> {

@@ -1,5 +1,5 @@
 use crate::error::WaypointError;
-use crate::storage::paths::session_path;
+use crate::storage::paths::{context_dir, global_dir, session_path};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -15,14 +15,15 @@ pub struct Session {
 
 pub fn load_session(context_id: &str, include_globals: bool) -> Result<Session, WaypointError> {
     let _access = super::context_access::read();
-    let mut sess = read_raw(&session_path(context_id))?;
+    let regional_dir = context_dir(context_id);
+    let mut sess = read_raw(&regional_dir.join("session.json"))?;
     if !include_globals { sess.open_global_notes.clear(); }
     let raw_ctx_n = sess.open_context_notes.len();
     let raw_global_n = sess.open_global_notes.len();
     // 過濾不存在的 note；log 被砍掉的 id 用來抓 session 資料跟 filesystem 不一致 bug
     // （v0.2.22 user 回報 save ctx_n=1 但 restore ctx_n=0，filter 把它吃掉了）
     sess.open_context_notes.retain(|id| {
-        let exists = crate::storage::notes::note_exists(Some(context_id), id);
+        let exists = regional_dir.join(id).is_dir();
         if !exists {
             crate::write_log_line(&format!(
                 "load_session: filter dropped ctx_note id={} ctx={} (no dir on disk)",
@@ -31,16 +32,19 @@ pub fn load_session(context_id: &str, include_globals: bool) -> Result<Session, 
         }
         exists
     });
-    sess.open_global_notes.retain(|id| {
-        let exists = crate::storage::notes::note_exists(None, id);
-        if !exists {
-            crate::write_log_line(&format!(
-                "load_session: filter dropped global_note id={} (no dir on disk)",
-                id
-            ));
-        }
-        exists
-    });
+    if !sess.open_global_notes.is_empty() {
+        let global_dir = global_dir();
+        sess.open_global_notes.retain(|id| {
+            let exists = global_dir.join(id).is_dir();
+            if !exists {
+                crate::write_log_line(&format!(
+                    "load_session: filter dropped global_note id={} (no dir on disk)",
+                    id
+                ));
+            }
+            exists
+        });
+    }
     if raw_ctx_n != sess.open_context_notes.len() || raw_global_n != sess.open_global_notes.len() {
         crate::write_log_line(&format!(
             "load_session: ctx={} raw=(ctx_n={},global_n={}) filtered=(ctx_n={},global_n={})",
@@ -161,21 +165,26 @@ mod tests {
     }
 
     #[test]
-    fn load_session_filters_missing_notes() {
+    fn load_session_filters_missing_notes_and_regular_files() {
         let (_dir, _guard) = setup();
         use crate::storage::notes;
         let note = notes::create_note(Some("ctx"), "alive").unwrap();
+        let global = notes::create_note(None, "global").unwrap();
+        std::fs::write(context_dir("ctx").join("ordinary-file"), "").unwrap();
+        std::fs::write(global_dir().join("ordinary-file"), "").unwrap();
+        assert!(!notes::note_exists(Some("ctx"), "ordinary-file"));
+        assert!(!notes::note_exists(None, "ordinary-file"));
         let alive_id = note.id.clone();
         let s = Session {
-            open_context_notes: vec![alive_id.clone(), "ghost".into()],
-            open_global_notes: vec!["ghost-global".into()],
+            open_context_notes: vec!["ordinary-file".into(), alive_id.clone(), "ghost".into()],
+            open_global_notes: vec!["ghost-global".into(), global.id.clone(), "ordinary-file".into()],
             ..Default::default()
         };
         save_session("ctx", &s).unwrap();
 
         let loaded = load_session("ctx", true).unwrap();
         assert_eq!(loaded.open_context_notes, vec![alive_id]);
-        assert!(loaded.open_global_notes.is_empty());
+        assert_eq!(loaded.open_global_notes, vec![global.id]);
     }
 
     #[test]
