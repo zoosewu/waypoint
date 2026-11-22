@@ -17,15 +17,10 @@ pub struct FocusedWindowInfo {
 /// 這些 hwnd 的 process 都是 explorer.exe / ShellExperienceHost.exe，
 /// 不過濾的話使用者點工作列就會把 active context 切到 explorer，造成筆記亂跳。
 #[cfg(target_os = "windows")]
-fn is_shell_class(class: &str) -> bool {
-    matches!(
-        class,
-        "Shell_TrayWnd"
-            | "Shell_SecondaryTrayWnd"
-            | "Progman"
-            | "WorkerW"
-            | "Windows.UI.Core.CoreWindow"
-    )
+fn is_shell_class(class: &[u16]) -> bool {
+    // All excluded names are ASCII. Compare their UTF-16 code units directly.
+    ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "Windows.UI.Core.CoreWindow"]
+        .iter().any(|name| name.len() == class.len() && class.iter().copied().eq(name.bytes().map(u16::from)))
 }
 
 #[cfg(target_os = "windows")]
@@ -51,11 +46,8 @@ fn get_focused_window(process: &mut Option<process_name::CachedProcess>) -> Opti
         // 只能靠 class name 區分。
         let mut class_buf = [0u16; 256];
         let class_len = GetClassNameW(hwnd, &mut class_buf);
-        if class_len > 0 {
-            let class = String::from_utf16_lossy(&class_buf[..class_len as usize]);
-            if is_shell_class(&class) {
-                return None;
-            }
+        if class_len > 0 && is_shell_class(&class_buf[..class_len as usize]) {
+            return None;
         }
 
         let mut title_buf = [0u16; 512];
@@ -170,7 +162,9 @@ pub fn get_focused_window() -> Option<FocusedWindowInfo> {
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
-    use super::is_shell_class;
+    fn is_shell_class(name: &str) -> bool {
+        super::is_shell_class(&name.encode_utf16().collect::<Vec<_>>())
+    }
 
     #[test]
     fn taskbar_classes_excluded() {
@@ -194,5 +188,8 @@ mod tests {
         // 檔案總管的 hwnd class 是 CabinetWClass，不是 shell class，必須能正常觸發 context 切換
         assert!(!is_shell_class("CabinetWClass"));
         assert!(!is_shell_class("Chrome_WidgetWin_1"));
+        assert!(!is_shell_class("Shell_TrayWn界"));
+        assert!(!is_shell_class("shell_TrayWnd"));
+        assert!(!super::is_shell_class(&[0xd800; 7]));
     }
 }
