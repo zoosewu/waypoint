@@ -81,9 +81,9 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
         "foreground_watcher run loop started; self_proc={self_proc}"
     ));
     let mut wakeup = wakeup::FocusWakeup::new();
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     let mut get_focused_window = crate::context::detector::focused_window_reader();
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     use crate::context::detector::get_focused_window;
     let mut diagnostics = diagnostics::Diagnostics::new(std::env::var("WAYPOINT_FOREGROUND_DIAGNOSTICS").as_deref() == Ok("1"));
     let mut config_cache = crate::storage::config_cache::ConfigCache::new(crate::storage::paths::app_config_path());

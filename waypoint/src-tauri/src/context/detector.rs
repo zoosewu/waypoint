@@ -84,76 +84,9 @@ pub fn get_focused_window() -> Option<FocusedWindowInfo> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn get_focused_window() -> Option<FocusedWindowInfo> {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::*;
-    use x11rb::rust_connection::RustConnection;
-
-    let (conn, screen_num) = RustConnection::connect(None).ok()?;
-    let screen = &conn.setup().roots[screen_num];
-    let root = screen.root;
-
-    let atom_net_active = conn.intern_atom(false, b"_NET_ACTIVE_WINDOW").ok()?.reply().ok()?.atom;
-    let reply = conn.get_property(false, root, atom_net_active, AtomEnum::WINDOW, 0, 1).ok()?.reply().ok()?;
-    let window_id = u32::from_ne_bytes(reply.value.try_into().ok()?);
-    let window = Window::from(window_id);
-
-    // PID 取得（_NET_WM_PID 不一定存在）。在 Flatpak sandbox 內這 PID 是 host PID
-    // sandbox 看不到對應的 /proc/<pid>/comm，因此 process_name 改用 WM_CLASS 為主。
-    let atom_pid = conn.intern_atom(false, b"_NET_WM_PID").ok()?.reply().ok()?.atom;
-    let pid: Option<u32> = conn.get_property(false, window, atom_pid, AtomEnum::CARDINAL, 0, 1)
-        .ok()
-        .and_then(|c| c.reply().ok())
-        .and_then(|r| <[u8; 4]>::try_from(r.value.as_slice()).ok())
-        .map(u32::from_ne_bytes);
-
-    // 視窗標題（_NET_WM_NAME UTF-8）
-    let atom_name = conn.intern_atom(false, b"_NET_WM_NAME").ok()?.reply().ok()?.atom;
-    let atom_utf8 = conn.intern_atom(false, b"UTF8_STRING").ok()?.reply().ok()?.atom;
-    let window_title = conn.get_property(false, window, atom_name, atom_utf8, 0, 256)
-        .ok()
-        .and_then(|c| c.reply().ok())
-        .map(|r| String::from_utf8_lossy(&r.value).to_string())
-        .unwrap_or_default();
-
-    // process_name：優先 WM_CLASS（X11 atom，Flatpak sandbox 也能取得，不依賴 /proc）
-    // WM_CLASS = "instance\0class\0"，class 通常是 app 名（"Konsole" "firefox" 等）。
-    // 取不到 WM_CLASS 才 fallback /proc/<pid>/comm（非 sandbox 環境仍可用）。
-    let process_name = read_wm_class(&conn, window)
-        .or_else(|| pid.and_then(|p| {
-            std::fs::read_to_string(format!("/proc/{}/comm", p))
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        }))
-        .unwrap_or_default();
-
-    Some(FocusedWindowInfo { process_name, window_title, pid })
-}
-
+mod linux;
 #[cfg(target_os = "linux")]
-fn read_wm_class(
-    conn: &x11rb::rust_connection::RustConnection,
-    window: x11rb::protocol::xproto::Window,
-) -> Option<String> {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::*;
-    let reply = conn
-        .get_property(false, window, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
-        .ok()?
-        .reply()
-        .ok()?;
-    if reply.value.is_empty() { return None; }
-    // "instance\0class\0\0" — split by \0，取 instance 與 class
-    let parts: Vec<&[u8]> = reply.value.split(|&b| b == 0).filter(|s| !s.is_empty()).collect();
-    // 優先 class（parts[1]），fallback instance（parts[0]）
-    parts
-        .get(1)
-        .or_else(|| parts.first())
-        .and_then(|s| std::str::from_utf8(s).ok())
-        .map(|s| s.to_string())
-        .filter(|s| !s.is_empty())
-}
+pub use linux::focused_window_reader;
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 pub fn get_focused_window() -> Option<FocusedWindowInfo> {
