@@ -1,22 +1,32 @@
 use crate::state::AppState;
 use std::collections::{BTreeMap, HashSet};
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::Ordering;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder, WebviewUrl};
 use tauri::utils::config::Color;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-/// 序列化主 hotkey callback：拿不到鎖 = inflight，把 pending counter +1。
-/// 當前 cycle 結束時逐次消耗 counter 再跑同樣次數的 cycle，實現
-/// 「連按 N 次 = 跑 N 次 toggle」（cap=8 避免 key-repeat runaway）。
-fn hotkey_inflight() -> &'static Mutex<()> {
-    static M: OnceLock<Mutex<()>> = OnceLock::new();
-    M.get_or_init(|| Mutex::new(()))
-}
-
-static HOTKEY_PENDING: AtomicU8 = AtomicU8::new(0);
+// Count the running cycle as well as the presses queued behind it.
+static HOTKEY_CYCLES: Mutex<u8> = Mutex::new(0);
 const HOTKEY_PENDING_CAP: u8 = 8;
+
+fn queue_hotkey(cycles: &Mutex<u8>, mut run: impl FnMut()) {
+    {
+        let mut count = cycles.lock().unwrap();
+        if *count > 0 {
+            *count = (*count + 1).min(1 + HOTKEY_PENDING_CAP);
+            return;
+        }
+        *count = 1;
+    }
+    loop {
+        run();
+        let mut count = cycles.lock().unwrap();
+        *count -= 1;
+        if *count == 0 { return; }
+    }
+}
 
 // An explicit release permits the next press immediately. If the release was
 // lost, allow another press after a gap in the stream of repeat events.
@@ -51,33 +61,7 @@ pub fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), Box<dyn std:
         if !starts_press(&mut last_press.lock().unwrap(), event.state, Instant::now()) {
             return;
         }
-        let _guard = match hotkey_inflight().try_lock() {
-            Ok(g) => g,
-            Err(_) => {
-                // inflight：累加 pending（cap 防 key-repeat runaway）
-                let _ = HOTKEY_PENDING.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
-                    if v < HOTKEY_PENDING_CAP { Some(v + 1) } else { None }
-                });
-                crate::write_log_line(&format!(
-                    "hotkey queued: inflight, pending={}",
-                    HOTKEY_PENDING.load(Ordering::SeqCst)
-                ));
-                return;
-            }
-        };
-        run_hotkey_cycle(app);
-        // 逐次消耗 pending counter
-        loop {
-            let prev = HOTKEY_PENDING.load(Ordering::SeqCst);
-            if prev == 0 { break; }
-            if HOTKEY_PENDING
-                .compare_exchange(prev, prev - 1, Ordering::SeqCst, Ordering::SeqCst)
-                .is_ok()
-            {
-                crate::write_log_line(&format!("hotkey replay: pending was {}", prev));
-                run_hotkey_cycle(app);
-            }
-        }
+        queue_hotkey(&HOTKEY_CYCLES, || run_hotkey_cycle(app));
     })?;
     Ok(())
 }
@@ -709,6 +693,39 @@ pub async fn cmd_restart_app(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn busy_hotkey_drains_queued_presses_and_accepts_a_new_owner_afterwards() {
+        let cycles = Mutex::new(0);
+        let (started, wait_started) = std::sync::mpsc::channel();
+        let (resume, wait_resume) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let cycles = &cycles;
+            let worker = scope.spawn(move || {
+                let mut runs = 0;
+                queue_hotkey(cycles, || {
+                    runs += 1;
+                    if runs == 1 {
+                        started.send(()).unwrap();
+                        wait_resume.recv().unwrap();
+                    }
+                    if runs == 1 + HOTKEY_PENDING_CAP {
+                        queue_hotkey(cycles, || panic!("last queued cycle is still running"));
+                    }
+                });
+                runs
+            });
+            wait_started.recv().unwrap();
+            for _ in 0..HOTKEY_PENDING_CAP + 3 {
+                queue_hotkey(cycles, || panic!("another cycle is already running"));
+            }
+            resume.send(()).unwrap();
+            assert_eq!(worker.join().unwrap(), 2 + HOTKEY_PENDING_CAP);
+        });
+        let mut runs = 0;
+        queue_hotkey(&cycles, || runs += 1);
+        assert_eq!(runs, 1);
+    }
 
     #[test]
     fn batch_restore_retries_failed_entries_and_skips_already_opened_windows() {
