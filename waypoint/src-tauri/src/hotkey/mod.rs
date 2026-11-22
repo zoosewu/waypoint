@@ -1,8 +1,8 @@
 use crate::state::AppState;
 use std::collections::{BTreeMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder, WebviewUrl};
 use tauri::utils::config::Color;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -18,22 +18,13 @@ fn hotkey_inflight() -> &'static Mutex<()> {
 static HOTKEY_PENDING: AtomicU8 = AtomicU8::new(0);
 const HOTKEY_PENDING_CAP: u8 = 8;
 
-/// hotkey 按住偵測：一個物理按壓會被 OS auto-repeat 連射多次 Pressed event。
-/// 改用 press/release 配對：HOLDING=true 表示 OS 還在送 hold 期間，後續 Pressed
-/// 一律忽略；收到 Released 才清掉 HOLDING，下次 Pressed 才能 fire。
-/// 這樣連按 N 次（每次都 release）= fire N 次，按住不放 = fire 1 次。
-/// 解 v0.2.18 使用者回報「快速按 hotkey 結果跟奇偶次數對不起來」。
-static HOLDING: AtomicBool = AtomicBool::new(false);
-/// 安全網：如果 OS 沒送 Released event（某些平台/環境），HOLDING 永遠 true 會卡住。
-/// 同時保留 timestamp，>500ms 沒新 Pressed 就強制清 HOLDING。
-static LAST_FIRE_MS: AtomicU64 = AtomicU64::new(0);
-const HOLDING_TIMEOUT_MS: u64 = 500;
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+// An explicit release permits the next press immediately. If the release was
+// lost, allow another press after a gap in the stream of repeat events.
+fn starts_press(last: &mut Option<Instant>, event: ShortcutState, now: Instant) -> bool {
+    match event {
+        ShortcutState::Released => { *last = None; false }
+        ShortcutState::Pressed => last.replace(now).is_none_or(|previous| now.saturating_duration_since(previous) >= Duration::from_millis(500)),
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -43,11 +34,11 @@ pub enum HotkeyAction {
     CollapseAll,
 }
 
-pub fn determine_action(list_open: bool, any_note_open: bool) -> HotkeyAction {
+fn determine_action(list_open: bool, any_note_open: impl FnOnce() -> bool) -> HotkeyAction {
     // 純 toggle：任何 waypoint 視窗（list 或 note）可見就 collapse，全收起才 open。
     // 舊邏輯「list 已關但 note 開 → 只開 list」造成「note 開著按 hotkey 不收起反而多開列表」
     // （v0.2.7 user 回報），改為純 toggle 比較直覺。
-    if list_open || any_note_open {
+    if list_open || any_note_open() {
         HotkeyAction::CollapseAll
     } else {
         HotkeyAction::OpenAll
@@ -55,30 +46,11 @@ pub fn determine_action(list_open: bool, any_note_open: bool) -> HotkeyAction {
 }
 
 pub fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let last_press = Mutex::new(None);
     app.global_shortcut().on_shortcut(hotkey, move |app, _shortcut, event| {
-        // Released event：清 HOLDING，下次 Pressed 才能 fire。
-        if event.state == ShortcutState::Released {
-            HOLDING.store(false, Ordering::SeqCst);
+        if !starts_press(&mut last_press.lock().unwrap(), event.state, Instant::now()) {
             return;
         }
-        if event.state != ShortcutState::Pressed {
-            return;
-        }
-        // Press/Release 配對 + 超時兜底：
-        // - HOLDING 為 true 表示 OS 還在送 hold 期間的 auto-repeat，忽略。
-        // - HOLDING 為 false 但距離上次 fire 還在 HOLDING_TIMEOUT_MS 內，也視為 hold 延續（OS 沒送 Released 的 fallback）。
-        let now = now_ms();
-        let last = LAST_FIRE_MS.load(Ordering::SeqCst);
-        let still_hot = now.saturating_sub(last) < HOLDING_TIMEOUT_MS;
-        if HOLDING.load(Ordering::SeqCst) && still_hot {
-            crate::write_log_line(&format!(
-                "hotkey held: dt={}ms from last fire — ignore auto-repeat",
-                now.saturating_sub(last)
-            ));
-            return;
-        }
-        HOLDING.store(true, Ordering::SeqCst);
-        LAST_FIRE_MS.store(now, Ordering::SeqCst);
         let _guard = match hotkey_inflight().try_lock() {
             Ok(g) => g,
             Err(_) => {
@@ -115,11 +87,11 @@ fn run_hotkey_cycle(app: &AppHandle) {
         let list_open = *state.list_window_open.lock().unwrap();
         // 注意：collapse 只 .hide() 不 close，hidden window 仍會留在 webview_windows 裡。
         // 必須以 is_visible() 判定，否則第二次按 hotkey 會持續判定 any_note=true → 一直 collapse，無法復原。
-        let any_note_open = app.webview_windows()
+        let any_note_open = || app.webview_windows()
             .iter()
             .any(|(label, win)| label.starts_with("note-") && win.is_visible().unwrap_or(false));
         let action = determine_action(list_open, any_note_open);
-        crate::write_log_line(&format!("hotkey fired: action={:?} list_open={} any_note={}", action, list_open, any_note_open));
+        crate::write_log_line(&format!("hotkey fired: action={action:?} list_open={list_open}"));
         // 注意：active_context_id 由 foreground_watcher 持續維護，hotkey path 不再
         // 自行覆寫（v0.2.x 的舊邏輯會在「按 hotkey 時 waypoint 自家視窗剛好前景」
         // 場景下污染 state 變成 ctx="waypoint"，閃一下才被 watcher 修回）。
@@ -763,19 +735,33 @@ mod tests {
 
     #[test]
     fn no_windows_open_triggers_open_all() {
-        assert_eq!(determine_action(false, false), HotkeyAction::OpenAll);
+        assert_eq!(determine_action(false, || false), HotkeyAction::OpenAll);
     }
 
     #[test]
     fn notes_open_triggers_collapse_all() {
         // 純 toggle：note 開著按 hotkey 應該 collapse，不是開列表
-        assert_eq!(determine_action(false, true), HotkeyAction::CollapseAll);
+        assert_eq!(determine_action(false, || true), HotkeyAction::CollapseAll);
     }
 
     #[test]
     fn list_open_triggers_collapse_all() {
-        assert_eq!(determine_action(true, false), HotkeyAction::CollapseAll);
-        assert_eq!(determine_action(true, true), HotkeyAction::CollapseAll);
+        assert_eq!(determine_action(true, || panic!("unnecessary visibility query")), HotkeyAction::CollapseAll);
+    }
+
+    #[test]
+    fn held_key_repeats_extend_the_timeout_and_release_allows_an_immediate_press() {
+        let start = Instant::now();
+        let mut last = None;
+        let mut event = |state, millis| starts_press(&mut last, state, start + Duration::from_millis(millis));
+        assert!(event(ShortcutState::Pressed, 0));
+        for millis in (100..=1500).step_by(100) {
+            assert!(!event(ShortcutState::Pressed, millis));
+        }
+        assert!(!event(ShortcutState::Released, 1501));
+        assert!(event(ShortcutState::Pressed, 1502));
+        assert!(!event(ShortcutState::Pressed, 2001));
+        assert!(event(ShortcutState::Pressed, 2501));
     }
 
     /// R8: list autohide-on-blur 已移除（避免拖曳時被吃掉焦點而瞬間消失）。
