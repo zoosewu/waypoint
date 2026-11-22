@@ -1,5 +1,6 @@
 //! Watcher-local cache: inspect metadata on each poll, parse only changed config files.
 use super::app_config::AppConfig;
+use crate::context::{derive_context_id, detector::FocusedWindowInfo};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -8,14 +9,31 @@ pub struct ConfigCache {
     fingerprint: Option<(Option<SystemTime>, u64)>,
     config: AppConfig,
     revision: u64,
+    derived: Option<WindowContext>,
+}
+
+struct WindowContext {
+    process: String,
+    title: String,
+    id: String,
 }
 
 impl ConfigCache {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, fingerprint: None, config: AppConfig::default(), revision: 0 }
+        Self { path, fingerprint: None, config: AppConfig::default(), revision: 0, derived: None }
     }
 
-    pub fn get(&mut self) -> &AppConfig {
+    pub fn context_id(&mut self, info: &FocusedWindowInfo) -> &str {
+        self.get();
+        self.derived.take_if(|previous| previous.process != info.process_name || previous.title != info.window_title);
+        &self.derived.get_or_insert_with(|| WindowContext {
+            process: info.process_name.clone(),
+            title: info.window_title.clone(),
+            id: derive_context_id(info, &self.config),
+        }).id
+    }
+
+    fn get(&mut self) -> &AppConfig {
         let revision = super::app_config::revision();
         match std::fs::metadata(&self.path) {
             Ok(meta) => {
@@ -27,13 +45,17 @@ impl ConfigCache {
                         .and_then(|text| serde_json::from_str(&text).map_err(std::io::Error::other))
                     {
                         self.config = config;
+                        self.derived = None;
                         self.fingerprint = fingerprint;
                         self.revision = revision;
                     }
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if self.fingerprint.take().is_some() { self.config = AppConfig::default(); }
+                if self.fingerprint.take().is_some() {
+                    self.config = AppConfig::default();
+                    self.derived = None;
+                }
             }
             Err(_) => {} // Retry transient filesystem failures on the next poll.
         }
@@ -44,6 +66,28 @@ impl ConfigCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_windows_reuse_the_id_until_the_title_process_or_rules_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.json");
+        let mut cache = ConfigCache::new(path.clone());
+        let mut info = FocusedWindowInfo { process_name: "Editor.EXE".into(), window_title: "Draft".into(), pid: Some(1) };
+        assert_eq!(cache.context_id(&info), "editor");
+        std::fs::write(&path, r#"{"contexts":{"editor":{"matchBy":"title"}}}"#).unwrap();
+        assert_eq!(cache.context_id(&info), "draft");
+        let ptr = cache.context_id(&info).as_ptr();
+        info.pid = Some(2);
+        assert_eq!(cache.context_id(&info).as_ptr(), ptr);
+        info.window_title = "Review".into();
+        assert_eq!(cache.context_id(&info), "review");
+        std::fs::write(&path, "{").unwrap();
+        assert_eq!(cache.context_id(&info), "review");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(cache.context_id(&info), "editor");
+        info.process_name = "Browser.EXE".into();
+        assert_eq!(cache.context_id(&info), "browser");
+    }
 
     #[test]
     fn reloads_changes_preserves_last_valid_config_and_handles_removal() {

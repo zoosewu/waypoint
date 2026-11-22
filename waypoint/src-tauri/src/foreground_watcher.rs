@@ -105,8 +105,7 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
             continue;
         }
         let access = crate::storage::context_access::read();
-        let config = config_cache.get();
-        let ctx_id = derive_context_id(&info, config);
+        let ctx_id = config_cache.context_id(&info);
         if ctx_id.is_empty() {
             continue;
         }
@@ -119,10 +118,10 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
         let changed = {
             let mut active = state.active_context_id.lock().unwrap();
             *state.active_window_info.lock().unwrap() = Some(info);
-            if active.as_deref() == Some(&ctx_id) {
+            if active.as_deref() == Some(ctx_id) {
                 false
             } else {
-                *active = Some(ctx_id.clone());
+                *active = Some(ctx_id.to_owned());
                 true
             }
         };
@@ -131,7 +130,7 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
             crate::write_log_line(&format!(
                 "active-context-changed: emit ctx_id={ctx_id} source={}", if event { "event" } else { "poll" }
             ));
-            let _ = app.emit("waypoint://active-context-changed", &ctx_id);
+            let _ = app.emit("waypoint://active-context-changed", ctx_id);
         } else if changed {
             crate::write_log_line(&format!(
                 "active-context-changed: SKIP (inactive) ctx_id={ctx_id}"
