@@ -27,20 +27,37 @@ fn is_shell_class(class: &[u16]) -> bool {
 mod process_name;
 
 #[cfg(target_os = "windows")]
+use windows::Win32::Foundation::HWND;
+
+#[cfg(target_os = "windows")]
 pub fn focused_window_reader() -> impl FnMut() -> Option<FocusedWindowInfo> {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     let mut process = None;
-    move || get_focused_window(&mut process)
+    move || sample_foreground(|| unsafe { GetForegroundWindow() }, |hwnd| read_window(hwnd, &mut process))
 }
 
 #[cfg(target_os = "windows")]
-fn get_focused_window(process: &mut Option<process_name::CachedProcess>) -> Option<FocusedWindowInfo> {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
+fn sample_foreground(
+    mut foreground: impl FnMut() -> HWND,
+    mut read: impl FnMut(HWND) -> Option<FocusedWindowInfo>,
+) -> Option<FocusedWindowInfo> {
+    let mut hwnd = foreground();
+    // A process lookup can outlast a focus change. Retry the new foreground
+    // once, then yield to the watcher if the user is still switching.
+    for _ in 0..2 {
+        if hwnd.0.is_null() { return None; }
+        let info = read(hwnd);
+        let current = foreground();
+        if current == hwnd { return info; }
+        hwnd = current;
+    }
+    None
+}
 
+#[cfg(target_os = "windows")]
+fn read_window(hwnd: HWND, process: &mut Option<process_name::CachedProcess>) -> Option<FocusedWindowInfo> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowTextW, GetWindowThreadProcessId};
     unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd == HWND(std::ptr::null_mut()) { return None; }
-
         // 先讀 class name 過濾 shell 視窗（工作列 / 桌面 / 開始選單）。
         // 比 process_name 過濾更精確：explorer.exe 同時是檔案總管與工作列宿主，
         // 只能靠 class name 區分。
@@ -95,6 +112,30 @@ pub fn get_focused_window() -> Option<FocusedWindowInfo> {
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
+    #[test]
+    fn foreground_sample_only_returns_a_window_that_remained_current_during_its_read() {
+        let sample = |handles: &[usize]| {
+            let mut handles = handles.iter().copied();
+            let mut reads = Vec::new();
+            let info = super::sample_foreground(
+                || super::HWND(handles.next().unwrap() as *mut _),
+                |hwnd| {
+                    let id = hwnd.0 as usize;
+                    reads.push(id);
+                    Some(super::FocusedWindowInfo {
+                        process_name: id.to_string(), window_title: String::new(), pid: None,
+                    })
+                },
+            );
+            (reads, info.map(|info| info.process_name))
+        };
+        assert_eq!(sample(&[1, 1]), (vec![1], Some("1".into())));
+        assert_eq!(sample(&[1, 2, 2]), (vec![1, 2], Some("2".into())));
+        assert_eq!(sample(&[1, 2, 3]), (vec![1, 2], None));
+        assert_eq!(sample(&[1, 0]), (vec![1], None));
+        assert_eq!(sample(&[0]), (vec![], None));
+    }
+
     fn is_shell_class(name: &str) -> bool {
         super::is_shell_class(&name.encode_utf16().collect::<Vec<_>>())
     }
