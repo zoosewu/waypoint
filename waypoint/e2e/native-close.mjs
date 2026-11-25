@@ -149,6 +149,7 @@ async function measureCachedSwitches(page, context, command, data) {
   const groupB = await openGroup('b');
   const samples = [];
   const pixels = process.env.WAYPOINT_SWITCH_BENCHMARK === 'pixel';
+  let externalInterruptions = 0;
   if (pixels) {
     const [a, b] = [groupA.notes[0], groupB.notes[0]];
     const [viewA, viewB] = [groupA.views[0], groupB.views[0]];
@@ -161,19 +162,29 @@ async function measureCachedSwitches(page, context, command, data) {
         document.body.append(marker);
       }, color);
     }
+    await command('b', 'FOCUSED');
   }
   for (let i = 0; i < 28; i++) {
     const target = i % 2 === 0 ? 'a' : 'b';
     if (pixels) {
-      let response = await command(`pixel-${target}`);
-      // The initial DOM marker may still be waiting for its first desktop paint.
-      // SOURCE_MARKER_MISSING is returned before the helper changes focus.
-      if (i === 0 && response === 'SOURCE_MARKER_MISSING') {
-        await expect.poll(async () => {
+      let waitForSource = i === 0;
+      let response;
+      do {
+        if (waitForSource) {
+          // After setup or interruption the source marker may still be painting.
+          await expect.poll(async () => {
+            response = await command(`pixel-${target}`);
+            return response;
+          }).not.toBe('SOURCE_MARKER_MISSING');
+        } else {
           response = await command(`pixel-${target}`);
-          return response;
-        }).not.toBe('SOURCE_MARKER_MISSING');
-      }
+        }
+        if (response !== 'INTERRUPTED_EXTERNAL') break;
+        externalInterruptions++;
+        expect(externalInterruptions, 'desktop focus repeatedly interrupted pixel sampling').toBeLessThanOrEqual(3);
+        await command(target === 'a' ? 'b' : 'a', 'FOCUSED');
+        waitForSource = true;
+      } while (true);
       expect(response).toMatch(/^PIXEL \d+ \d+ \d+ \d+ \d+$/);
       const [, gaps, reversals, gapTicks, interval, frequency] = response.split(' ').map(Number);
       if (i >= 4) samples.push({ target, gaps, reversals, gapMs: gapTicks * 1000 / frequency, largestPollMs: interval * 1000 / frequency });
@@ -193,7 +204,7 @@ async function measureCachedSwitches(page, context, command, data) {
   }
   if (pixels) {
     await writeFile(path.join(data, 'switch-pixels.json'), JSON.stringify(samples, null, 2));
-    console.log(`Pixel samples: ${samples.length}, switches with gaps: ${samples.filter(s => s.gaps).length}, switches with reversals: ${samples.filter(s => s.reversals).length}, largest sampling interval: ${Math.max(...samples.map(s => s.largestPollMs)).toFixed(1)} ms`);
+    console.log(`Pixel samples: ${samples.length}, switches with gaps: ${samples.filter(s => s.gaps).length}, switches with reversals: ${samples.filter(s => s.reversals).length}, largest sampling interval: ${Math.max(...samples.map(s => s.largestPollMs)).toFixed(1)} ms, external interruptions: ${externalInterruptions}`);
     return;
   }
   await writeFile(path.join(data, 'switch-timings.json'), JSON.stringify(samples, null, 2));

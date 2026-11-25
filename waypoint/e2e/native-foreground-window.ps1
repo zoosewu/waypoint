@@ -91,8 +91,20 @@ public static class WaypointForegroundTest {
         uint pid; WindowProcess(current, out pid);
         Console.WriteLine(current == handle ? "FOCUSED" : pid == target ? "LOST_TO_WAYPOINT" : "LOST_TO_OTHER");
     }
-    // Sample only the shared test marker. Keep observing after arrival to catch a second flash.
-    static void MeasurePixel(IntPtr external, IntPtr source, bool toA) {
+    static bool PixelFocusMatches(IntPtr expected, uint waypointPid) {
+        var current = GetForegroundWindow();
+        if (current == expected) return true;
+        uint pid;
+        WindowProcess(current, out pid);
+        if (current == IntPtr.Zero || pid == 0) Console.WriteLine("FOCUS_UNAVAILABLE");
+        else if (pid == waypointPid) Console.WriteLine("LOST_TO_WAYPOINT");
+        else if (pid == (uint)Process.GetCurrentProcess().Id) Console.WriteLine("WRONG_TEST_WINDOW");
+        else Console.WriteLine("INTERRUPTED_EXTERNAL");
+        return false;
+    }
+    // Sample only the shared test marker while the intended external window owns focus.
+    static void MeasurePixel(IntPtr sourceApp, IntPtr external, IntPtr source, bool toA, uint waypointPid) {
+        if (!PixelFocusMatches(sourceApp, waypointPid)) return;
         Rect rect;
         if (!GetClientRect(source, out rect)) { Console.WriteLine("NO_RECT"); return; }
         var point = new Point { x = rect.right / 2, y = rect.bottom / 2 };
@@ -102,7 +114,10 @@ public static class WaypointForegroundTest {
         var dc = GetDC(IntPtr.Zero);
         if (dc == IntPtr.Zero) { Console.WriteLine("NO_SCREEN"); return; }
         try {
-            if (GetPixel(dc, point.x, point.y) != from) { Console.WriteLine("SOURCE_MARKER_MISSING"); return; }
+            if (GetPixel(dc, point.x, point.y) != from) {
+                if (PixelFocusMatches(sourceApp, waypointPid)) Console.WriteLine("SOURCE_MARKER_MISSING");
+                return;
+            }
             if (!Focus(external)) { Console.WriteLine("DENIED"); return; }
             var timer = Stopwatch.StartNew();
             long arrived = -1, previous = 0, largest = 0, gapStart = -1, gapTicks = 0;
@@ -110,6 +125,7 @@ public static class WaypointForegroundTest {
             uint last = from;
             while (timer.ElapsedMilliseconds < 5000) {
                 uint pixel = GetPixel(dc, point.x, point.y);
+                if (!PixelFocusMatches(external, waypointPid)) return;
                 if (pixel == 0xffffffff) { Console.WriteLine("PIXEL_UNAVAILABLE"); return; }
                 long now = timer.ElapsedTicks;
                 largest = Math.Max(largest, now - previous);
@@ -149,8 +165,8 @@ public static class WaypointForegroundTest {
             }
             else if (value == "measure-a") Measure(a.Handle, noteB, noteA);
             else if (value == "measure-b") Measure(b.Handle, noteA, noteB);
-            else if (value == "pixel-a") MeasurePixel(a.Handle, noteB[0], true);
-            else if (value == "pixel-b") MeasurePixel(b.Handle, noteA[0], false);
+            else if (value == "pixel-a") MeasurePixel(b.Handle, a.Handle, noteB[0], true, target);
+            else if (value == "pixel-b") MeasurePixel(a.Handle, b.Handle, noteA[0], false, target);
             else if (value == "a?") CheckExternal(a.Handle, target);
             else if (value == "title") { b.Text = "Waypoint Focus Renamed"; Console.WriteLine("RENAMED"); }
             command = Task.Run(() => Console.ReadLine());
