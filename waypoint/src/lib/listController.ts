@@ -34,7 +34,7 @@ export function createListController(api: Dependencies) {
   let pending = false;
   let running: Promise<void> | undefined;
   const closed = new Set<string>();
-  const titles = new Map<string, { contextId: Context; title: string }>();
+  let pendingTitles: Map<Context, Map<string, string>> | undefined;
   const renamed = new Map<string, string>();
   let renameRevision = 0;
   const key = (context: Context) => context ?? "_global_only_";
@@ -64,7 +64,7 @@ export function createListController(api: Dependencies) {
       const version = revision;
       const current = () => !disposed && !paused && revision === version;
       // Events received during this read override its older disk snapshot.
-      titles.clear();
+      pendingTitles = new Map();
       async function targetStillCurrent(target: Context) {
         if (!current()) return false;
         const active = await api.getActive();
@@ -82,7 +82,7 @@ export function createListController(api: Dependencies) {
         const refreshGlobals = !initialized || reload || restoreGlobals;
         const shouldRestoreRegion = !initialized || changing || suspended || restoreRegion;
         const [globals, notes, session] = await Promise.all([
-          refreshGlobals ? api.list(null) : Promise.resolve(snapshot.globals),
+          refreshGlobals ? api.list(null) : undefined,
           target ? api.list(target) : Promise.resolve([]),
           restoreGlobals || (target !== null && shouldRestoreRegion)
             ? api.loadSession(key(target), restoreGlobals)
@@ -97,11 +97,20 @@ export function createListController(api: Dependencies) {
           snapshot = { ...snapshot, openNotes: [] };
           if (!await targetStillCurrent(target)) continue;
         }
-        const patch = (items: NoteSummary[]) => titles.size === 0 ? items : items.map(note => {
-          const title = titles.get(note.id);
-          return title && title.contextId === note.contextId ? { ...note, title: title.title } : note;
-        });
-        snapshot = { ...snapshot, contextId: target, globals: patch(globals), notes: patch(notes) };
+        const patch = (items: NoteSummary[], context: Context) => {
+          const titles = pendingTitles?.get(context);
+          if (!titles?.size) return items;
+          let result = items;
+          items.forEach((item, index) => {
+            const title = titles.get(item.id);
+            if (title === undefined || title === item.title) return;
+            if (result === items) result = items.slice();
+            result[index] = { ...item, title };
+          });
+          return result;
+        };
+        snapshot = { ...snapshot, contextId: target, globals: globals ? patch(globals, null) : snapshot.globals, notes: patch(notes, target) };
+        pendingTitles = undefined;
         initialized = true;
         suspended = false;
         reload = false;
@@ -143,6 +152,8 @@ export function createListController(api: Dependencies) {
       } catch (error) {
         // A newer request owns the next result and its error state.
         if (current()) { publish(); api.error(error); }
+      } finally {
+        pendingTitles = undefined;
       }
     }
   }
@@ -182,9 +193,22 @@ export function createListController(api: Dependencies) {
     },
     titleChanged(note: { noteId: string; contextId: Context; title: string }) {
       if (note.contextId !== null) note = { ...note, contextId: renamed.get(note.contextId) ?? note.contextId };
-      titles.set(note.noteId, note);
-      const update = (items: NoteSummary[]) => items.map(item => item.id === note.noteId && item.contextId === note.contextId ? { ...item, title: note.title } : item);
-      snapshot = { ...snapshot, globals: update(snapshot.globals), notes: update(snapshot.notes) };
+      if (pendingTitles) {
+        let titles = pendingTitles.get(note.contextId);
+        if (!titles) {
+          titles = new Map();
+          pendingTitles.set(note.contextId, titles);
+        }
+        titles.set(note.noteId, note.title);
+      }
+      if (note.contextId !== null && note.contextId !== snapshot.contextId) return;
+      const field = note.contextId === null ? "globals" : "notes";
+      const items = snapshot[field];
+      const index = items.findIndex(item => item.id === note.noteId);
+      if (index < 0 || items[index].title === note.title) return;
+      const updated = items.slice();
+      updated[index] = { ...items[index], title: note.title };
+      snapshot = { ...snapshot, [field]: updated };
       publish();
     },
     contextDeleted(contextId: string, noteIds: string[], redirects?: Record<string, string>, eventRevision?: number) {
@@ -199,7 +223,7 @@ export function createListController(api: Dependencies) {
           };
         }
       }
-      for (const id of noteIds) { closed.add(id); titles.delete(id); }
+      for (const id of noteIds) { closed.add(id); pendingTitles?.get(contextId)?.delete(id); }
       const removed = new Set(noteIds);
       snapshot = { ...snapshot,
         notes: snapshot.notes.filter(note => !removed.has(note.id) && (!fresh || note.contextId !== contextId)),

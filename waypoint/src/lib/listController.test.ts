@@ -24,6 +24,39 @@ function setup() {
 }
 
 describe("list coordination", () => {
+  it("publishes only the list whose visible title actually changed", async () => {
+    const { api, controller, snapshots } = setup();
+    await controller.shown();
+    const initial = snapshots.at(-1)!;
+    api.publish.mockClear();
+    controller.titleChanged({ noteId: "a", contextId: "b", title: "Elsewhere" });
+    controller.titleChanged({ noteId: "global", contextId: null, title: "Global" });
+    expect(api.publish).not.toHaveBeenCalled();
+    controller.titleChanged({ noteId: "a", contextId: "a", title: "Renamed" });
+    expect(api.publish).toHaveBeenCalledTimes(1);
+    expect(snapshots.at(-1)!.globals).toBe(initial.globals);
+    expect(snapshots.at(-1)!.notes[0].title).toBe("Renamed");
+    expect(initial.notes[0].title).toBe("a");
+  });
+
+  it("keeps global and incoming regional titles distinct during a switch", async () => {
+    const { api, controller, snapshots, setActive } = setup();
+    await controller.shown();
+    setActive("b");
+    const gate = deferred<NoteSummary[]>();
+    api.list.mockImplementationOnce(() => gate.promise);
+    const loading = controller.request();
+    await vi.waitFor(() => expect(api.list).toHaveBeenCalledWith("b"));
+    controller.titleChanged({ noteId: "global", contextId: null, title: "Updated global" });
+    const globals = snapshots.at(-1)!.globals;
+    controller.titleChanged({ noteId: "global", contextId: "b", title: "" });
+    gate.resolve([{ id: "global", contextId: "b", title: "Old regional title" }]);
+    await loading;
+    expect(snapshots.at(-1)!.globals).toBe(globals);
+    expect(globals[0].title).toBe("Updated global");
+    expect(snapshots.at(-1)!.notes[0].title).toBe("");
+  });
+
   it("loads only the session membership needed by the requested operation", async () => {
     const { api, controller, setActive } = setup();
     await controller.shown();
