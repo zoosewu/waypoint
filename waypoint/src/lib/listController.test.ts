@@ -24,6 +24,23 @@ function setup() {
 }
 
 describe("list coordination", () => {
+  it("keeps one open entry when a manual open finishes during restoration", async () => {
+    const { api, controller, snapshots } = setup();
+    api.restore.mockImplementation(async (id, context) => {
+      controller.opened(id, context === null);
+      return true;
+    });
+    await controller.shown();
+    expect(snapshots.at(-1)?.openNotes).toEqual(["local-a"]);
+    expect(snapshots.at(-1)?.openGlobals).toEqual(["global"]);
+    expect(api.publish).toHaveBeenCalledTimes(3);
+    expect(api.settled).toHaveBeenCalledOnce();
+    api.publish.mockClear();
+    await controller.request({ reload: true });
+    expect(api.publish).toHaveBeenCalledOnce();
+    expect(api.settled).toHaveBeenCalledTimes(2);
+  });
+
   it("publishes only the list whose visible title actually changed", async () => {
     const { api, controller, snapshots } = setup();
     await controller.shown();

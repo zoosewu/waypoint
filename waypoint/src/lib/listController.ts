@@ -38,7 +38,16 @@ export function createListController(api: Dependencies) {
   const renamed = new Map<string, string>();
   let renameRevision = 0;
   const key = (context: Context) => context ?? "_global_only_";
-  const publish = () => { if (!disposed && !paused) api.publish({ ...snapshot }); };
+  let lastPublished: ListSnapshot | undefined;
+  function publish() {
+    if (disposed || paused || snapshot === lastPublished) return;
+    lastPublished = snapshot;
+    api.publish({ ...snapshot });
+  }
+
+  function recordOpen(id: string, field: "openNotes" | "openGlobals") {
+    if (!snapshot[field].includes(id)) snapshot = { ...snapshot, [field]: [...snapshot[field], id] };
+  }
 
   function request(options: { reload?: boolean; restore?: boolean } = {}): Promise<void> {
     if (disposed || paused) return Promise.resolve();
@@ -127,7 +136,7 @@ export function createListController(api: Dependencies) {
             // Track completed restores even when a newer foreground event arrived:
             // the next switch must suspend these windows too.
             if (!disposed && !paused && restored !== false && !closed.has(id)) {
-              snapshot = { ...snapshot, openNotes: [...snapshot.openNotes, id] };
+              recordOpen(id, "openNotes");
             }
           }
           if (!current()) continue;
@@ -140,7 +149,7 @@ export function createListController(api: Dependencies) {
             if (closed.has(id) || snapshot.openGlobals.includes(id)) continue;
             const restored = await api.restore(id, null);
             if (!disposed && !paused && restored !== false && !closed.has(id)) {
-              snapshot = { ...snapshot, openGlobals: [...snapshot.openGlobals, id] };
+              recordOpen(id, "openGlobals");
             }
           }
           if (!current()) continue;
@@ -234,8 +243,7 @@ export function createListController(api: Dependencies) {
     },
     opened(id: string, global: boolean) {
       closed.delete(id);
-      const field = global ? "openGlobals" : "openNotes";
-      if (!snapshot[field].includes(id)) snapshot = { ...snapshot, [field]: [...snapshot[field], id] };
+      recordOpen(id, global ? "openGlobals" : "openNotes");
       publish();
     },
     closed(id: string) {
