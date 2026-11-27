@@ -248,7 +248,14 @@ export function createListController(api: Dependencies) {
     },
     closed(id: string) {
       closed.add(id);
-      snapshot = { ...snapshot, openNotes: snapshot.openNotes.filter(item => item !== id), openGlobals: snapshot.openGlobals.filter(item => item !== id) };
+      const regional = snapshot.openNotes.includes(id);
+      const global = snapshot.openGlobals.includes(id);
+      if (!regional && !global) return;
+      snapshot = {
+        ...snapshot,
+        openNotes: regional ? snapshot.openNotes.filter(item => item !== id) : snapshot.openNotes,
+        openGlobals: global ? snapshot.openGlobals.filter(item => item !== id) : snapshot.openGlobals,
+      };
       publish();
     },
     dispose() { disposed = true; revision++; pending = false; },

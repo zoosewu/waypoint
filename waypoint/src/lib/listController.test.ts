@@ -24,6 +24,25 @@ function setup() {
 }
 
 describe("list coordination", () => {
+  it("ignores duplicate close notifications but remembers a close before restoration", async () => {
+    const { api, controller, snapshots, setActive } = setup();
+    await controller.shown();
+    const globals = snapshots.at(-1)!.openGlobals;
+    api.publish.mockClear();
+    controller.closed("local-a");
+    controller.closed("local-a");
+    controller.closed("local-b");
+    expect(api.publish).toHaveBeenCalledTimes(1);
+    expect(snapshots.at(-1)!.openGlobals).toBe(globals);
+    expect(snapshots.at(-1)!.openNotes).toEqual([]);
+    setActive("b");
+    await controller.request();
+    expect(api.restore).not.toHaveBeenCalledWith("local-b", "b");
+    expect(snapshots.at(-1)!.openGlobals).toBe(globals);
+    controller.opened("local-b", false);
+    expect(snapshots.at(-1)!.openNotes).toEqual(["local-b"]);
+  });
+
   it("keeps one open entry when a manual open finishes during restoration", async () => {
     const { api, controller, snapshots } = setup();
     api.restore.mockImplementation(async (id, context) => {
