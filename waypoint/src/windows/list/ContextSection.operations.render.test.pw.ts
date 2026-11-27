@@ -78,6 +78,26 @@ test("alias errors remain editable and a successful alias refreshes the active c
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("a foreground switch dismisses the source rename draft and loads alias choices only on demand", async ({ page }) => {
+  await mockContexts(page);
+  const listCalls = () => page.evaluate(() => (window as any).__contextTest.calls.filter((call: any) => call.cmd === "list_contexts").length);
+  await page.getByRole("button", { name: "重新命名", exact: true }).click();
+  await page.getByPlaceholder("新名稱").fill("draft for old");
+  await page.evaluate(async () => {
+    const state = (window as any).__contextTest;
+    state.active = "target";
+    await state.fire("waypoint://active-context-changed", "target");
+  });
+  await expect(page.getByText("Target note", { exact: true })).toBeVisible();
+  await expect(page.locator(".context-menu")).toHaveCount(0);
+  await page.locator(".section-header").filter({ hasText: "target 筆記" }).click({ button: "right" });
+  await expect(page.getByPlaceholder("新名稱")).toHaveCount(0);
+  expect(await listCalls()).toBe(0);
+  await page.getByRole("button", { name: "對應到現有 context...", exact: true }).click();
+  await expect(page.locator(".alias-select option")).toHaveText(["選擇 context", "old"]);
+  expect(await listCalls()).toBe(1);
+});
+
 test("failed context deletion keeps notes and can be retried", async ({ page }) => {
   await mockContexts(page);
   await page.getByRole("button", { name: "刪除此 context", exact: true }).click();

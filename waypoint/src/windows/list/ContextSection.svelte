@@ -11,7 +11,8 @@
 
   const dispatch = createEventDispatcher();
 
-  let menuVisible = false;
+  let menuContext: string | null = null;
+  $: if (menuContext !== null && menuContext !== contextId) closeMenu();
   let menuX = 0;
   let menuY = 0;
   let showAliasInput = false;
@@ -32,15 +33,26 @@
     finally { busy = false; }
   }
 
-  async function showContextMenu(e: MouseEvent) {
+  function showContextMenu(e: MouseEvent) {
     e.preventDefault();
+    if (busy) return;
+    operationError = "";
     menuX = e.clientX;
     menuY = e.clientY;
-    menuVisible = true;
-    await perform("載入 context", async () => { availableContexts = (await contextApi.listAll()).filter(c => c !== contextId); });
+    menuContext = contextId;
   }
 
-  function closeMenu() { menuVisible = false; showAliasInput = false; showRenameInput = false; }
+  function closeMenu() { menuContext = null; showAliasInput = false; showRenameInput = false; aliasTarget = ""; }
+
+  async function chooseAlias() {
+    const source = contextId;
+    await perform("載入 context", async () => {
+      const contexts = await contextApi.listAll();
+      if (menuContext !== source || contextId !== source) return;
+      availableContexts = contexts.filter(id => id !== source);
+      showAliasInput = true;
+    });
+  }
 
   async function renameCtx() {
     if (!newContextName.trim() || newContextName === contextId) {
@@ -138,7 +150,7 @@
   {/each}
 </div>
 
-{#if operationError && !menuVisible}<p role="alert" class="operation-error">{operationError}</p>{/if}
+{#if operationError && !menuContext}<p role="alert" class="operation-error">{operationError}</p>{/if}
 
 {#if showDeleteConfirm}
   <ConfirmDialog
@@ -151,7 +163,7 @@
   />
 {/if}
 
-{#if menuVisible}
+{#if menuContext}
   <div
     class="context-menu"
     style="left:{menuX}px;top:{menuY}px"
@@ -161,7 +173,7 @@
     <button disabled={busy} on:click={() => setMatchBy("title")}>識別方式：視窗標題</button>
     <div class="divider" />
     {#if !showAliasInput}
-      <button disabled={busy} on:click={() => showAliasInput = true}>對應到現有 context...</button>
+      <button disabled={busy} on:click={chooseAlias}>對應到現有 context...</button>
     {:else}
       <p class="operation-hint">使用目標 context 的筆記，原筆記仍保留。</p>
       <select disabled={busy} class="alias-select" bind:value={aliasTarget}>
