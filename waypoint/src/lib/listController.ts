@@ -31,6 +31,7 @@ export function createListController(api: Dependencies) {
   let paused = false;
   let disposed = false;
   let revision = 0;
+  let lastPauseRevision = 0;
   let pending = false;
   let running: Promise<void> | undefined;
   const closed = new Set<string>();
@@ -135,7 +136,7 @@ export function createListController(api: Dependencies) {
             if (restored === false && !await targetStillCurrent(target)) break;
             // Track completed restores even when a newer foreground event arrived:
             // the next switch must suspend these windows too.
-            if (!disposed && !paused && restored !== false && !closed.has(id)) {
+            if (!disposed && version > lastPauseRevision && restored !== false && !closed.has(id)) {
               recordOpen(id, "openNotes");
             }
           }
@@ -148,7 +149,7 @@ export function createListController(api: Dependencies) {
             if (!current()) break;
             if (closed.has(id) || snapshot.openGlobals.includes(id)) continue;
             const restored = await api.restore(id, null);
-            if (!disposed && !paused && restored !== false && !closed.has(id)) {
+            if (!disposed && version > lastPauseRevision && restored !== false && !closed.has(id)) {
               recordOpen(id, "openGlobals");
             }
           }
@@ -180,6 +181,7 @@ export function createListController(api: Dependencies) {
     pause() {
       paused = true;
       revision++;
+      lastPauseRevision = revision;
       pending = false;
     },
     renamed(oldId: string, newId: string, redirects?: Record<string, string>, revision?: number) {

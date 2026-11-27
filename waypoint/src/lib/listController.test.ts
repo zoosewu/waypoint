@@ -239,6 +239,26 @@ describe("list coordination", () => {
     expect(snapshots.at(-1)?.openNotes).toEqual(["local-a"]);
   });
 
+  it.each(["local-a", "global"])("restores %s again when its old reply arrives after collapse and reopen", async (delayedId) => {
+    const { api, controller, snapshots } = setup();
+    const reply = deferred<boolean>();
+    const started = deferred<void>();
+    api.restore.mockImplementation(async id => {
+      if (id !== delayedId) return true;
+      started.resolve();
+      return reply.promise;
+    });
+    const initial = controller.shown();
+    await started.promise;
+    controller.pause();
+    const reopened = controller.shown();
+    reply.resolve(true);
+    await Promise.all([initial, reopened]);
+    expect(api.restore.mock.calls.filter(([id]) => id === delayedId)).toHaveLength(2);
+    expect(snapshots.at(-1)?.openNotes).toEqual(["local-a"]);
+    expect(snapshots.at(-1)?.openGlobals).toEqual(["global"]);
+  });
+
   it("prevents late restores and publishes after collapse or component teardown", async () => {
     for (const stop of ["pause", "dispose"] as const) {
       const { api, controller } = setup();
