@@ -71,7 +71,6 @@
   onMount(() => { void initialize(); });
   onDestroy(() => { controller.dispose(); subscriptions.dispose(); });
 
-  function handleNoteOpened(noteId: string, isGlobal: boolean) { controller.opened(noteId, isGlobal); }
   function reloadLists() { return controller.request({ reload: true }); }
 
   async function handleCollapseAll() {
@@ -124,7 +123,7 @@
     {/if}
     <GlobalSection
       notes={$globalNotes}
-      on:opened={(e) => handleNoteOpened(e.detail.noteId, e.detail.isGlobal)}
+      on:opened={(e) => controller.opened(e.detail.noteId, e.detail.contextId)}
       on:changed={reloadLists}
     />
     <div class="divider"></div>
@@ -132,7 +131,7 @@
       <ContextSection
         contextId={currentContextId}
         notes={$contextNotes}
-        on:opened={(e) => handleNoteOpened(e.detail.noteId, e.detail.isGlobal)}
+        on:opened={(e) => controller.opened(e.detail.noteId, e.detail.contextId)}
         on:changed={reloadLists}
       />
     {/if}

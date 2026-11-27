@@ -243,9 +243,10 @@ export function createListController(api: Dependencies) {
       publish();
       return request({ reload: true });
     },
-    opened(id: string, global: boolean) {
+    opened(id: string, context: Context) {
       closed.delete(id);
-      recordOpen(id, global ? "openGlobals" : "openNotes");
+      if (context !== null && (renamed.get(context) ?? context) !== snapshot.contextId) return;
+      recordOpen(id, context === null ? "openGlobals" : "openNotes");
       publish();
     },
     closed(id: string) {

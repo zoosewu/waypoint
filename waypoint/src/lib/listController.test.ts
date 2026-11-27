@@ -24,6 +24,24 @@ function setup() {
 }
 
 describe("list coordination", () => {
+  it("keeps late manual opens out of the next context's suspension list", async () => {
+    const { api, controller, snapshots, setActive } = setup();
+    await controller.shown();
+    setActive("b");
+    await controller.request();
+    api.publish.mockClear();
+    controller.opened("manual-a", "a");
+    expect(api.publish).not.toHaveBeenCalled();
+    setActive("renamed-b");
+    await controller.renamed("b", "renamed-b");
+    controller.opened("manual-b", "b");
+    controller.opened("manual-global", null);
+    expect(snapshots.at(-1)?.openGlobals).toContain("manual-global");
+    setActive("c");
+    await controller.request();
+    expect(api.suspend).toHaveBeenLastCalledWith(["local-b", "manual-b"], "renamed-b", false, "c");
+  });
+
   it("ignores duplicate close notifications but remembers a close before restoration", async () => {
     const { api, controller, snapshots, setActive } = setup();
     await controller.shown();
@@ -39,14 +57,14 @@ describe("list coordination", () => {
     await controller.request();
     expect(api.restore).not.toHaveBeenCalledWith("local-b", "b");
     expect(snapshots.at(-1)!.openGlobals).toBe(globals);
-    controller.opened("local-b", false);
+    controller.opened("local-b", "b");
     expect(snapshots.at(-1)!.openNotes).toEqual(["local-b"]);
   });
 
   it("keeps one open entry when a manual open finishes during restoration", async () => {
     const { api, controller, snapshots } = setup();
     api.restore.mockImplementation(async (id, context) => {
-      controller.opened(id, context === null);
+      controller.opened(id, context);
       return true;
     });
     await controller.shown();

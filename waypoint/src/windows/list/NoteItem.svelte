@@ -11,7 +11,7 @@
   void isOpen;
 
   const dispatch = createEventDispatcher<{
-    opened: { noteId: string; isGlobal: boolean };
+    opened: { noteId: string; contextId: string | null };
     changed: void;
     dragstart: { noteId: string };
     dragover: { noteId: string };
@@ -45,8 +45,9 @@
   async function handleClick() {
     if (renaming) return;
     await perform("開啟", async () => {
-      await windows.openNote(note.id, note.contextId);
-      dispatch("opened", { noteId: note.id, isGlobal: note.contextId === null });
+      const { id, contextId } = note;
+      await windows.openNote(id, contextId);
+      dispatch("opened", { noteId: id, contextId });
     });
   }
 

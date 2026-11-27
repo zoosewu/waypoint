@@ -7,7 +7,7 @@
   export let notes: NoteSummary[] = [];
 
   const dispatch = createEventDispatcher<{
-    opened: { noteId: string; isGlobal: boolean };
+    opened: { noteId: string; contextId: string | null };
     changed: void;
   }>();
 
