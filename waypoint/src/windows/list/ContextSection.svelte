@@ -86,9 +86,15 @@
 
   async function addNote() {
     await perform("新增筆記", async () => {
-      const note = await notesApi.create(contextId, "New Note");
-      notes = [...notes, note];
-      await notesApi.setOrder(contextId, notes.map((n) => n.id));
+      const source = contextId;
+      const note = await notesApi.create(source, "New Note");
+      try {
+        const sourceNotes = contextId === source ? notes : await notesApi.list(source);
+        const order = sourceNotes.map(item => item.id).filter(id => id !== note.id);
+        await notesApi.setOrder(source, [...order, note.id]);
+      } catch (error) {
+        operationError = `筆記已新增，儲存排序失敗：${errorMessage(error)}`;
+      }
       dispatch("changed");
     });
   }

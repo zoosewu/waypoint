@@ -48,6 +48,38 @@ async function mockList(page: Page, holdInitial = false, failListen = false) {
   if (!holdInitial && !failListen) await expect.poll(() => page.evaluate(() => (window as any).__listRace.calls.some((call: any) => call.cmd === "cmd_restore_note_window" && call.args.noteId === "global"))).toBe(true);
 }
 
+test("creating a note across a switch appends it only to the source order", async ({ page }) => {
+  await mockList(page);
+  await page.evaluate(() => {
+    const state = (window as any).__listRace;
+    const ipc = (window as any).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke;
+    ipc.invoke = async (cmd: string, args: any) => {
+      if (cmd === "create_note") {
+        await new Promise<void>(resolve => { state.releaseCreate = resolve; });
+        return { id: "new-a", contextId: args.contextId, title: "New Note" };
+      }
+      const result = await invoke(cmd, args);
+      if (cmd === "list_note_summaries" && args.contextId === "a" && state.releaseCreate) {
+        return [...result, { id: "new-a", contextId: "a", title: "New Note" }];
+      }
+      return result;
+    };
+  });
+  await page.locator(".section").filter({ has: page.locator('[data-note-id="a"]') }).getByRole("button", { name: "+" }).click();
+  await page.evaluate(() => {
+    const state = (window as any).__listRace;
+    state.active = "b";
+    state.fire("waypoint://active-context-changed");
+  });
+  await expect(page.locator('[data-note-id="b"]')).toBeVisible();
+  await page.evaluate(() => (window as any).__listRace.releaseCreate());
+  await expect.poll(() => page.evaluate(() => (window as any).__listRace.calls
+    .filter((call: any) => call.cmd === "set_note_order").map((call: any) => call.args)))
+    .toEqual([{ contextId: "a", order: ["a", "new-a"] }]);
+  await expect(page.locator('[data-note-id="new-a"]')).toHaveCount(0);
+});
+
 test("failed event subscriptions show a retry without registering successful listeners twice", async ({ page }) => {
   await mockList(page, false, true);
   await expect(page.getByRole("alert")).toContainText("registration failed");
