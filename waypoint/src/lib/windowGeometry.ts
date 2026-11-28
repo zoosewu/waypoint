@@ -2,19 +2,21 @@
 export function trackWindowGeometry(measure: () => Promise<boolean>) {
   let revision = 0;
   let measured = -1;
+  let sampling = -1;
   let running: Promise<boolean> | undefined;
 
   async function capture() {
     const requested = revision;
     while (measured < requested) {
       if (!running) {
-        const sampling = revision;
+        sampling = revision;
         running = measure().then(success => {
           if (success) measured = sampling;
           return success;
         }).finally(() => { running = undefined; });
       }
-      if (!await running) return;
+      const attempt = sampling;
+      if (!await running && attempt >= requested) return;
     }
   }
 
