@@ -122,6 +122,44 @@ async function measureNoteStartup(page, context, data) {
   }
 }
 
+async function verifyReopenedPosition(page, context) {
+  const requested = process.env.WAYPOINT_PIXEL_POSITION ?? '';
+  if (!/^-?\d+,-?\d+$/.test(requested)) throw new Error('Set WAYPOINT_PIXEL_POSITION to a visible physical position x,y');
+  const [x, y] = requested.split(',').map(Number);
+  const invoke = (cmd, args) => page.evaluate(({ cmd, args }) => window.__TAURI_INTERNALS__.invoke(cmd, args), { cmd, args });
+  const note = await invoke('create_note', { contextId: null, title: 'Reopen position' });
+  const label = `note-${note.id}`;
+  async function open() {
+    await invoke('cmd_open_note_window', { noteId: note.id, contextId: null });
+    await expect.poll(() => context.pages().some(view => view.url().includes(note.id))).toBe(true);
+    const view = context.pages().find(view => view.url().includes(note.id));
+    await expect(view.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+    return view;
+  }
+  const geometry = view => view.evaluate(() => [window.devicePixelRatio, window.innerWidth, window.innerHeight]);
+  let view = await open();
+  await invoke('cmd_set_window_position', { label, x, y });
+  await expect.poll(() => invoke('cmd_get_window_position', { label })).toEqual([x, y]);
+  // The HWND can reach its new position before WebView2 applies the monitor scale and resize.
+  await expect.poll(async () => {
+    const [scale, width, height] = await geometry(view);
+    const dpi = await invoke('plugin:window|scale_factor', { label });
+    const size = await invoke('plugin:window|inner_size', { label });
+    return scale === dpi && Math.abs(width - size.width / dpi) <= 1 && Math.abs(height - size.height / dpi) <= 1;
+  }).toBe(true);
+  const original = await geometry(view);
+  for (let i = 0; i < 3; i++) {
+    await invoke('cmd_close_note_window', { noteId: note.id });
+    await expect.poll(() => view.isClosed()).toBe(true);
+    view = await open();
+    const actual = await invoke('cmd_get_window_position', { label });
+    console.log('Reopened note:', actual, await geometry(view));
+    expect(Math.abs(actual[0] - x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(actual[1] - y)).toBeLessThanOrEqual(1);
+    expect(await geometry(view)).toEqual(original);
+  }
+}
+
 async function measureCachedSwitches(page, context, command, data) {
   const open = note => page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), note);
   const visible = note => page.evaluate(id => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: `note-${id}` }), note.id);
@@ -875,6 +913,7 @@ async function runCase(mode) {
       return;
     }
     if (mode === 'settings') await verifySettings(page, context, data);
+    if (mode === 'reopen-position') { await verifyReopenedPosition(page, context); return; }
     if (mode === 'note-startup') { await measureNoteStartup(page, context, data); return; }
     if (mode === 'edit-burst') { await measureEditBursts(page, data); return; }
     if (mode === 'context-delete') { await verifyContextDeletion(page, context, data); return; }
@@ -1120,5 +1159,5 @@ async function runCase(mode) {
 console.log(`Isolated test artifacts: ${artifacts}`);
 const cases = ['success', 'content-retry', 'settings-retry', 'session', 'rename-copy', 'load-retry', 'suspend-source', 'context-rename', 'startup-close', 'foreground', 'settings', 'context-delete', 'move', 'switch-saves', 'restart-batch'];
 const selectedCase = process.env.WAYPOINT_NATIVE_CASE;
-if (selectedCase && ![...cases, 'note-startup', 'edit-burst'].includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
+if (selectedCase && ![...cases, 'note-startup', 'edit-burst', 'reopen-position'].includes(selectedCase)) throw new Error(`Unknown WAYPOINT_NATIVE_CASE: ${selectedCase}`);
 for (const mode of selectedCase ? [selectedCase] : cases) await runCase(mode);

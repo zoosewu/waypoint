@@ -521,8 +521,8 @@ fn suspend_saved_note(app: &AppHandle, id: String, context: String, saved: &Hash
 
 fn save_geometry_to_settings(win: &tauri::WebviewWindow, note_id: &str) {
     let pos = match win.outer_position() { Ok(p) => p, Err(_) => return };
-    let size = match win.outer_size() { Ok(s) => s, Err(_) => return };
-    // Tauri 的 outer_position/outer_size 回傳 physical px，但 WebviewWindowBuilder
+    let size = match win.inner_size() { Ok(s) => s, Err(_) => return };
+    // Tauri 的 outer_position/inner_size 回傳 physical px，但 WebviewWindowBuilder
     // 的 .position()/.inner_size() 接的是 logical px。在 1.5×/2× DPI 螢幕（典型
     // Windows）若直接 save physical → restore 當 logical 用，每次開關視窗會放大
     // 1.5×/2×、位置也偏（v0.2.22 user 回報）。透過 scale_factor 換算 logical 才正確。

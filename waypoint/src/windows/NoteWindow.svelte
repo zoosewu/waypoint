@@ -118,7 +118,7 @@
     const win = getCurrentWindow();
     let bounds: WindowBounds;
     try {
-      const [pos, size, scale] = await Promise.all([win.outerPosition(), win.outerSize(), win.scaleFactor()]);
+      const [pos, size, scale] = await Promise.all([win.outerPosition(), win.innerSize(), win.scaleFactor()]);
       if (!Number.isFinite(scale) || scale <= 0) return false;
       bounds = { x: Math.round(pos.x / scale), y: Math.round(pos.y / scale), width: Math.round(size.width / scale), height: Math.round(size.height / scale) };
     } catch { return false; }

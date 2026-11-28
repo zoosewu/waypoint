@@ -90,3 +90,5 @@ npm run test:native-close
 使用 `WAYPOINT_SWITCH_BENCHMARK=soak` 可在同一個 Windows 程序內測試兩組各三篇筆記。暖身四次後交替切換 500 次，每 50 次記錄 Waypoint 主程序的控制代碼數、私有記憶體位元組數，以及測試連線觀察到的 WebView 頁數。原始資料寫入隔離目錄的 `foreground/switch-resources.json`。測試會檢查頁數是否穩定，並確認六個編輯器都沿用原實例。記憶體數值不含 WebView2 子程序。
 
 在 `pixel` 模式設定 `WAYPOINT_PIXEL_POSITION` 可指定兩個筆記視窗左上角的實體螢幕座標，例如 `-1150,690`。選擇可完整顯示筆記的位置。測試會在移動後及切換完成時核對座標，並輸出兩個 WebView 最後的縮放比例。
+
+設定 `WAYPOINT_NATIVE_CASE=reopen-position` 和 `WAYPOINT_PIXEL_POSITION=x,y`，可在指定位置關閉並重建同一篇筆記三次，核對內容區大小、縮放比例及左上角位置。

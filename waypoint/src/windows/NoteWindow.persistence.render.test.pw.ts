@@ -39,9 +39,9 @@ async function mockNote(page: Page, failRead = false, contextId: string | null =
           Object.assign(state.storedSettings, args.settings);
           return { ...state.storedSettings };
         }
-        if (["plugin:window|outer_position", "plugin:window|outer_size", "plugin:window|scale_factor"].includes(cmd)) state.geometryQueries.push(cmd);
+        if (["plugin:window|outer_position", "plugin:window|inner_size", "plugin:window|scale_factor"].includes(cmd)) state.geometryQueries.push(cmd);
         if (cmd === "plugin:window|outer_position") return { x: 240, y: 120 };
-        if (cmd === "plugin:window|outer_size") return { width: 840, height: 600 };
+        if (cmd === "plugin:window|inner_size") return { width: 840, height: 600 };
         if (cmd === "plugin:window|scale_factor") return state.scale;
         if (cmd === "read_note") {
           state.readCalls++;
