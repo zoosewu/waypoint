@@ -167,8 +167,14 @@ async function measureCachedSwitches(page, context, command, data) {
   if (pixels) {
     const [a, b] = [groupA.notes[0], groupB.notes[0]];
     const [viewA, viewB] = [groupA.views[0], groupB.views[0]];
-    const [x, y] = await page.evaluate(label => window.__TAURI_INTERNALS__.invoke('cmd_get_window_position', { label }), `note-${b.id}`);
-    await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('cmd_set_window_position', args), { label: `note-${a.id}`, x, y });
+    const position = id => page.evaluate(label => window.__TAURI_INTERNALS__.invoke('cmd_get_window_position', { label }), `note-${id}`);
+    const requested = process.env.WAYPOINT_PIXEL_POSITION;
+    if (requested !== undefined && !/^-?\d+,-?\d+$/.test(requested)) throw new Error('WAYPOINT_PIXEL_POSITION requires physical coordinates x,y');
+    const [x, y] = requested === undefined ? await position(b.id) : requested.split(',').map(Number);
+    for (const note of requested === undefined ? [a] : [b, a]) {
+      await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('cmd_set_window_position', args), { label: `note-${note.id}`, x, y });
+      await expect.poll(() => position(note.id)).toEqual([x, y]);
+    }
     for (const [view, color] of [[viewA, '#ff8000'], [viewB, '#0080ff']]) {
       await view.evaluate(color => {
         const marker = document.createElement('div');
@@ -239,6 +245,14 @@ async function measureCachedSwitches(page, context, command, data) {
   }
   for (const view of [...groupA.views, ...groupB.views]) {
     expect(await view.evaluate(() => Boolean(window.__timedEditor) && window.__timedEditor === window.__waypointTiptapEditor)).toBe(true);
+  }
+  if (pixels && process.env.WAYPOINT_PIXEL_POSITION !== undefined) {
+    for (const group of [groupA, groupB]) {
+      const label = `note-${group.notes[0].id}`;
+      const position = await page.evaluate(label => window.__TAURI_INTERNALS__.invoke('cmd_get_window_position', { label }), label);
+      expect(position.join(',')).toBe(process.env.WAYPOINT_PIXEL_POSITION);
+      console.log('Pixel fixture:', position, 'WebView scale:', await group.views[0].evaluate(() => window.devicePixelRatio));
+    }
   }
   if (soak) {
     await writeFile(path.join(data, 'switch-resources.json'), JSON.stringify(resources, null, 2));
