@@ -213,6 +213,7 @@ pub fn run() {
             hotkey::cmd_hide_window,
             hotkey::cmd_minimize_window,
             hotkey::cmd_toggle_maximize,
+            hotkey::cmd_current_window_bounds,
             hotkey::cmd_get_window_position,
             hotkey::cmd_set_window_position,
             hotkey::cmd_start_dragging,

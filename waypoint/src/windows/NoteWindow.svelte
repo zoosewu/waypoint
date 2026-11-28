@@ -115,14 +115,9 @@
 
   const geometry = trackWindowGeometry(async () => {
     if (!subscriptions.active() || !note) return false;
-    const win = getCurrentWindow();
-    let bounds: WindowBounds;
-    try {
-      const [pos, size, scale] = await Promise.all([win.outerPosition(), win.innerSize(), win.scaleFactor()]);
-      if (!Number.isFinite(scale) || scale <= 0) return false;
-      bounds = { x: Math.round(pos.x / scale), y: Math.round(pos.y / scale), width: Math.round(size.width / scale), height: Math.round(size.height / scale) };
-    } catch { return false; }
-    if (!subscriptions.active() || !note) return false;
+    let bounds: WindowBounds | null;
+    try { bounds = await windowsApi.currentWindowBounds(); } catch { return false; }
+    if (!bounds || !subscriptions.active() || !note) return false;
     const previous = note.settings.windowBounds;
     if (!previous || previous.x !== bounds.x || previous.y !== bounds.y || previous.width !== bounds.width || previous.height !== bounds.height) {
       settingsSaver.schedule({ windowBounds: bounds });

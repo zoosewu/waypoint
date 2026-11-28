@@ -519,24 +519,31 @@ fn suspend_saved_note(app: &AppHandle, id: String, context: String, saved: &Hash
     Ok(())
 }
 
+fn logical_window_bounds(win: &tauri::WebviewWindow) -> Option<crate::storage::notes::WindowBounds> {
+    let pos = win.outer_position().ok()?;
+    let size = win.inner_size().ok()?;
+    let scale = win.scale_factor().ok()?;
+    if !scale.is_finite() || scale <= 0.0 || win.is_minimized().ok()? { return None; }
+    let pos = pos.to_logical::<f64>(scale);
+    let size = size.to_logical::<f64>(scale);
+    let bounds = crate::storage::notes::WindowBounds {
+        x: pos.x.round() as i32,
+        y: pos.y.round() as i32,
+        width: size.width.round() as u32,
+        height: size.height.round() as u32,
+    };
+    (bounds.width > 0 && bounds.height > 0).then_some(bounds)
+}
+
+#[tauri::command]
+pub fn cmd_current_window_bounds(window: tauri::WebviewWindow) -> Option<crate::storage::notes::WindowBounds> {
+    logical_window_bounds(&window)
+}
+
 fn save_geometry_to_settings(win: &tauri::WebviewWindow, note_id: &str) {
-    let pos = match win.outer_position() { Ok(p) => p, Err(_) => return };
-    let size = match win.inner_size() { Ok(s) => s, Err(_) => return };
-    // Tauri 的 outer_position/inner_size 回傳 physical px，但 WebviewWindowBuilder
-    // 的 .position()/.inner_size() 接的是 logical px。在 1.5×/2× DPI 螢幕（典型
-    // Windows）若直接 save physical → restore 當 logical 用，每次開關視窗會放大
-    // 1.5×/2×、位置也偏（v0.2.22 user 回報）。透過 scale_factor 換算 logical 才正確。
-    let scale = win.scale_factor().unwrap_or(1.0);
-    let logical_pos = pos.to_logical::<f64>(scale);
-    let logical_size = size.to_logical::<f64>(scale);
+    let Some(bounds) = logical_window_bounds(win) else { return };
     let _access = crate::storage::context_access::read();
     let Some(ctx) = win.app_handle().state::<AppState>().open_notes_context.lock().unwrap().get(note_id).cloned() else { return };
-    let bounds = crate::storage::notes::WindowBounds {
-            x: logical_pos.x.round() as i32,
-            y: logical_pos.y.round() as i32,
-            width: logical_size.width.round() as u32,
-            height: logical_size.height.round() as u32,
-    };
     if let Err(error) = crate::storage::notes::update_settings(ctx.as_deref(), note_id,
         crate::storage::notes::NoteSettingsPatch { window_bounds: Some(bounds), ..Default::default() }) {
         crate::write_log_line(&format!("save window bounds for {note_id}: {error}"));

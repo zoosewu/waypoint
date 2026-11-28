@@ -14,7 +14,7 @@ async function mockNote(page: Page, failRead = false, contextId: string | null =
       },
       acks: [] as { requestId: string; error: string | null }[],
       settingsWrites: [] as any[],
-      geometryQueries: [] as string[], scale: 2,
+      geometryQueries: [] as string[], scale: 2, minimized: false,
       writeContexts: [] as (string | null)[],
       failSettings: false, failRead,
       holdRead: options.holdRead, holdConfig: options.holdConfig, failListen: options.failListen,
@@ -39,10 +39,11 @@ async function mockNote(page: Page, failRead = false, contextId: string | null =
           Object.assign(state.storedSettings, args.settings);
           return { ...state.storedSettings };
         }
-        if (["plugin:window|outer_position", "plugin:window|inner_size", "plugin:window|scale_factor"].includes(cmd)) state.geometryQueries.push(cmd);
-        if (cmd === "plugin:window|outer_position") return { x: 240, y: 120 };
-        if (cmd === "plugin:window|inner_size") return { width: 840, height: 600 };
-        if (cmd === "plugin:window|scale_factor") return state.scale;
+        if (cmd === "cmd_current_window_bounds") {
+          state.geometryQueries.push(cmd);
+          if (state.minimized) return null;
+          return { x: 240 / state.scale, y: 120 / state.scale, width: 840 / state.scale, height: 600 / state.scale };
+        }
         if (cmd === "read_note") {
           state.readCalls++;
           if (state.failRead) throw { Io: "settings JSON is invalid" };
@@ -376,15 +377,33 @@ test("flush stores logical geometry once and skips unchanged bounds", async ({ p
   const settings = await page.evaluate(() => (window as any).__saveTest.settingsWrites);
   expect(settings).toHaveLength(1);
   expect(settings[0].windowBounds).toEqual({ x: 120, y: 60, width: 420, height: 300 });
-  expect(await page.evaluate(() => (window as any).__saveTest.geometryQueries.length)).toBe(3);
+  expect(await page.evaluate(() => (window as any).__saveTest.geometryQueries.length)).toBe(1);
   await page.evaluate(async () => {
     const state = (window as any).__saveTest;
     state.scale = 1;
     state.callbacks[state.listeners["tauri://scale-change"]]({ payload: { scaleFactor: 1 } });
     await state.callbacks[state.listeners["waypoint://flush-and-save-now"]]({ payload: "scale" });
   });
-  expect(await page.evaluate(() => (window as any).__saveTest.geometryQueries.length)).toBe(6);
+  expect(await page.evaluate(() => (window as any).__saveTest.geometryQueries.length)).toBe(2);
   expect(await page.evaluate(() => (window as any).__saveTest.settingsWrites.at(-1).windowBounds)).toEqual({ x: 240, y: 120, width: 840, height: 600 });
+});
+
+test("minimized notes acknowledge saves and retry bounds after restore", async ({ page }) => {
+  await mockNote(page);
+  const state = await page.evaluate(async () => {
+    const s = (window as any).__saveTest;
+    const flush = (id: string) => s.callbacks[s.listeners["waypoint://flush-and-save-now"]]({ payload: id });
+    await flush("original");
+    s.minimized = true;
+    s.callbacks[s.listeners["tauri://resize"]]({ payload: { width: 0, height: 0 } });
+    await flush("minimized");
+    const writesWhileMinimized = s.settingsWrites.length;
+    s.minimized = false;
+    s.scale = 1;
+    await flush("restored");
+    return { writesWhileMinimized, error: s.acks[1].error, bounds: s.storedSettings.windowBounds };
+  });
+  expect(state).toEqual({ writesWhileMinimized: 1, error: null, bounds: { x: 240, y: 120, width: 840, height: 600 } });
 });
 
 test("a newer scale event persists its bounds after an older position query fails", async ({ page }) => {
@@ -395,7 +414,7 @@ test("a newer scale event persists its bounds after an older position query fail
     const invoke = ipc.invoke;
     const state = (window as any).__saveTest;
     ipc.invoke = async (cmd: string, args: any) => {
-      if (cmd === "plugin:window|outer_position" && !state.failPosition) {
+      if (cmd === "cmd_current_window_bounds" && !state.failPosition) {
         return new Promise((_, reject) => { state.failPosition = () => reject(new Error("window moved")); });
       }
       return invoke(cmd, args);

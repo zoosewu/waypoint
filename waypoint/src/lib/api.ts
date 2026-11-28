@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Note, NoteSummary, NoteSettings, NoteSettingsPatch, Session, AppConfig } from "./types";
+import type { Note, NoteSummary, NoteSettings, NoteSettingsPatch, Session, AppConfig, WindowBounds } from "./types";
 
 export const notes = {
   list: (contextId: string | null) =>
@@ -82,6 +82,7 @@ export const windows = {
   closeWindow: (label: string) => invoke<void>("cmd_close_window", { label }),
   /** 用 label 隱藏視窗（不依賴 getCurrentWindow()）*/
   hideWindow: (label: string) => invoke<void>("cmd_hide_window", { label }),
+  currentWindowBounds: () => invoke<WindowBounds | null>("cmd_current_window_bounds"),
   /** 最小化指定 label 視窗 */
   minimizeWindow: (label: string) => invoke<void>("cmd_minimize_window", { label }),
   /** 切換最大化狀態 */

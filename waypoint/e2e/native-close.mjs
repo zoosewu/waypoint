@@ -46,7 +46,7 @@ async function measureEditBursts(page, data) {
           const complete = callbacks.get(request.callback);
           callbacks.set(request.callback, result => { marks.written = performance.now(); complete(result); });
         }
-        if (['plugin:window|outer_position', 'plugin:window|outer_size', 'plugin:window|scale_factor'].includes(request.cmd)) geometryQueries++;
+        if (request.cmd === 'cmd_current_window_bounds') geometryQueries++;
         if (request.cmd === 'cmd_ack_note_flush') marks.ack = performance.now();
         return post.call(this, message);
       };
@@ -931,6 +931,13 @@ async function runCase(mode) {
       await maximize.click();
       await expect.poll(readBounds).toEqual(originalBounds);
       console.log('PASS: native maximize and restore persist updated bounds after the first capture');
+      await page.evaluate(label => window.__TAURI_INTERNALS__.invoke('cmd_minimize_window', { label }), `note-${id}`);
+      await expect.poll(() => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_current_window_bounds'))).toBeNull();
+      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_suspend_note_windows', { noteIds: [] }));
+      expect(await readBounds()).toEqual(originalBounds);
+      await page.evaluate(noteId => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId, contextId: null }), id);
+      await expect.poll(() => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_current_window_bounds'))).toEqual(originalBounds);
+      console.log('PASS: minimizing and flushing preserves the restored note bounds');
       const summaries = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_note_summaries', { contextId: null }));
       expect(summaries).toEqual([{ id, contextId: null, title: 'Original' }]);
       console.log('PASS: native list summary contains only identity, context, and title');
