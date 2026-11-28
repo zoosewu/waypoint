@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { orderAfterDrop } from "../../lib/noteOrder";
   import type { NoteSummary } from "../../lib/types";
   import NoteItem from "./NoteItem.svelte";
   import ConfirmDialog from "../ConfirmDialog.svelte";
   import { context as contextApi, notes as notesApi } from "../../lib/api";
   import { createEventDispatcher } from "svelte";
   import { errorMessage } from "../../lib/errors";
+  import { closeOnOutsideClick } from "../../lib/closeOnOutsideClick";
 
   export let contextId: string;
   export let notes: NoteSummary[] = [];
@@ -115,27 +117,21 @@
     dispatch("opened", e.detail);
   }
 
-  let draggingId: string | null = null;
-  function onDragstart(e: CustomEvent<{ noteId: string }>) { draggingId = e.detail.noteId; }
-  async function onDrop(e: CustomEvent<{ noteId: string }>) {
-    const targetId = e.detail.noteId;
-    if (!draggingId || draggingId === targetId) { draggingId = null; return; }
-    const srcIdx = notes.findIndex((n) => n.id === draggingId);
-    const dstIdx = notes.findIndex((n) => n.id === targetId);
-    if (srcIdx < 0 || dstIdx < 0) { draggingId = null; return; }
-    const next = notes.slice();
-    const [moved] = next.splice(srcIdx, 1);
-    next.splice(dstIdx, 0, moved);
-    notes = next;
-    draggingId = null;
-    await notesApi.setOrder(contextId, next.map((n) => n.id));
+  async function onDrop(e: CustomEvent<{ sourceId: string; targetId: string }>) {
+    if (busy) return;
+    const { sourceId, targetId } = e.detail;
+    const order = orderAfterDrop(notes, sourceId, targetId);
+    if (!order) return;
+    await perform("儲存排序", async () => {
+      await notesApi.setOrder(contextId, order);
+      dispatch("changed");
+    });
   }
 </script>
 
-<svelte:window on:click={closeMenu} />
 
 <div class="section">
-  <div class="section-header" on:contextmenu={showContextMenu}>
+  <div role="group" class="section-header" on:contextmenu={showContextMenu}>
     <span class="section-label">{contextId} 筆記</span>
     <button disabled={busy} class="add-btn" on:click|stopPropagation={addNote} title="新增筆記">+</button>
   </div>
@@ -144,7 +140,6 @@
       {note}
       on:opened={handleOpened}
       on:changed={() => dispatch("changed")}
-      on:dragstart={onDragstart}
       on:drop={onDrop}
     />
   {/each}
@@ -167,11 +162,11 @@
   <div
     class="context-menu"
     style="left:{menuX}px;top:{menuY}px"
-    on:click|stopPropagation={() => {}}
+    use:closeOnOutsideClick={closeMenu}
   >
     <button disabled={busy} on:click={() => setMatchBy("process")}>識別方式：程序名稱</button>
     <button disabled={busy} on:click={() => setMatchBy("title")}>識別方式：視窗標題</button>
-    <div class="divider" />
+    <div class="divider"></div>
     {#if !showAliasInput}
       <button disabled={busy} on:click={chooseAlias}>對應到現有 context...</button>
     {:else}
@@ -184,7 +179,7 @@
       </select>
       <button disabled={busy} on:click={() => aliasTarget && setAlias(aliasTarget)}>確認</button>
     {/if}
-    <div class="divider" />
+    <div class="divider"></div>
     {#if !showRenameInput}
       <button disabled={busy} on:click={() => { showRenameInput = true; newContextName = contextId; }}>重新命名</button>
     {:else}
@@ -197,7 +192,7 @@
       />
       <button disabled={busy} on:click={renameCtx}>確認</button>
     {/if}
-    <div class="divider" />
+    <div class="divider"></div>
     <button disabled={busy} class="danger" on:click={deleteCtx}>刪除此 context</button>
     {#if operationError}<p role="alert" class="operation-error">{operationError}</p>{/if}
   </div>

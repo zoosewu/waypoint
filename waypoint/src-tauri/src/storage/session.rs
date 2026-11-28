@@ -111,17 +111,6 @@ pub fn forget_note(context_id: Option<&str>, note_id: &str) -> Result<(), Waypoi
     failure.map_or(Ok(()), Err)
 }
 
-pub fn clear_session(context_id: &str) -> Result<(), WaypointError> {
-    let _access = super::context_access::read();
-    let path = session_path(context_id);
-    let lock = super::atomic_file::lock_for(&path);
-    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
-    if path.exists() {
-        std::fs::remove_file(path)?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,17 +177,10 @@ mod tests {
     }
 
     #[test]
-    fn clear_session_removes_file() {
+    fn closing_an_untracked_note_does_not_create_a_session_file() {
         let (_dir, _guard) = setup();
-        let session = Session {
-            open_context_notes: vec!["note-1".to_string()],
-            open_global_notes: vec![],
-            ..Default::default()
-        };
-        save_session("steam", &session).unwrap();
-        clear_session("steam").unwrap();
-        let loaded = load_session("steam", true).unwrap();
-        assert!(loaded.open_context_notes.is_empty());
+        forget_note(Some("steam"), "never-opened").unwrap();
+        assert!(!session_path("steam").exists());
     }
 
     #[test]

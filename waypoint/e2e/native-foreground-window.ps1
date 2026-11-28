@@ -23,6 +23,9 @@ public static class WaypointForegroundTest {
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
     struct Rect { public int left, top, right, bottom; }
     struct Point { public int x, y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint period);
     [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint period);
     delegate bool EnumWindow(IntPtr hwnd, IntPtr param);
@@ -104,6 +107,13 @@ public static class WaypointForegroundTest {
     }
     // Sample only the shared test marker while the intended external window owns focus.
     static void MeasurePixel(IntPtr sourceApp, IntPtr external, IntPtr source, bool toA, uint waypointPid) {
+        // Screen DC pixels and client coordinates must use the same physical units.
+        var previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if (previous == IntPtr.Zero) { Console.WriteLine("DPI_CONTEXT_UNAVAILABLE"); return; }
+        try { SampleMarker(sourceApp, external, source, toA, waypointPid); }
+        finally { SetThreadDpiAwarenessContext(previous); }
+    }
+    static void SampleMarker(IntPtr sourceApp, IntPtr external, IntPtr source, bool toA, uint waypointPid) {
         if (!PixelFocusMatches(sourceApp, waypointPid)) return;
         Rect rect;
         if (!GetClientRect(source, out rect)) { Console.WriteLine("NO_RECT"); return; }
@@ -115,7 +125,10 @@ public static class WaypointForegroundTest {
         if (dc == IntPtr.Zero) { Console.WriteLine("NO_SCREEN"); return; }
         try {
             if (GetPixel(dc, point.x, point.y) != from) {
-                if (PixelFocusMatches(sourceApp, waypointPid)) Console.WriteLine("SOURCE_MARKER_MISSING");
+                if (PixelFocusMatches(sourceApp, waypointPid)) {
+                    bool exposed = GetAncestor(WindowFromPoint(point), 2) == source;
+                    Console.WriteLine("SOURCE_MARKER_MISSING " + point.x + " " + point.y + " exposed=" + exposed + " color=" + GetPixel(dc, point.x, point.y));
+                }
                 return;
             }
             if (!Focus(external)) { Console.WriteLine("DENIED"); return; }
@@ -157,6 +170,11 @@ public static class WaypointForegroundTest {
             if (value == "a" || value == "b") Console.WriteLine(Focus(value == "a" ? a.Handle : b.Handle) ? "FOCUSED" : "DENIED");
             else if (value == "own") Console.WriteLine(OwnNote(target) != IntPtr.Zero ? "FOCUSED" : "DENIED");
             else if (value == "baseline") { known.UnionWith(Notes(target)); Console.WriteLine("READY"); }
+            else if (value == "resources") {
+                using (var process = Process.GetProcessById((int)target)) {
+                    Console.WriteLine("RESOURCES " + process.HandleCount + " " + process.PrivateMemorySize64);
+                }
+            }
             else if (value == "capture-a" || value == "capture-b") {
                 var added = Notes(target); added.RemoveAll(known.Contains);
                 known.UnionWith(added);
@@ -168,6 +186,9 @@ public static class WaypointForegroundTest {
             else if (value == "pixel-a") MeasurePixel(b.Handle, a.Handle, noteB[0], true, target);
             else if (value == "pixel-b") MeasurePixel(a.Handle, b.Handle, noteA[0], false, target);
             else if (value == "a?") CheckExternal(a.Handle, target);
+            else if (value == "owner-a" || value == "owner-b") {
+                if (PixelFocusMatches(value == "owner-a" ? a.Handle : b.Handle, target)) Console.WriteLine("FOCUSED");
+            }
             else if (value == "title") { b.Text = "Waypoint Focus Renamed"; Console.WriteLine("RENAMED"); }
             command = Task.Run(() => Console.ReadLine());
         };

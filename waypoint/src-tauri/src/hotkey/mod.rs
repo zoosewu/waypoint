@@ -40,7 +40,6 @@ fn starts_press(last: &mut Option<Instant>, event: ShortcutState, now: Instant) 
 #[derive(Debug, PartialEq)]
 pub enum HotkeyAction {
     OpenAll,
-    OpenList,
     CollapseAll,
 }
 
@@ -80,7 +79,7 @@ fn run_hotkey_cycle(app: &AppHandle) {
         // 自行覆寫（v0.2.x 的舊邏輯會在「按 hotkey 時 waypoint 自家視窗剛好前景」
         // 場景下污染 state 變成 ctx="waypoint"，閃一下才被 watcher 修回）。
         match action {
-            HotkeyAction::OpenAll | HotkeyAction::OpenList => {
+            HotkeyAction::OpenAll => {
                 // 使用者明確呼叫：開啟 list + 還原上次 session 中的 note。
                 // 全部在 Rust 端同步完成，避免 frontend 的 loadContextAndSession async
                 // 跟 handleCollapseAll async 在快速連按 hotkey 時 race，造成 list/note 不同步。

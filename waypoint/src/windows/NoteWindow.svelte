@@ -370,7 +370,7 @@
       <p role="alert">{saveError || settingsError} <button on:click={() => flushPendingSave().catch(() => {})}>重試儲存</button></p>
     {/if}
 
-    <div class="editor-area" on:contextmenu|preventDefault={handleContextMenu}>
+    <div role="group" class="editor-area" on:contextmenu|preventDefault={handleContextMenu}>
       {#if EditorComponent}
       <svelte:component this={EditorComponent}
         bind:this={editorRef}

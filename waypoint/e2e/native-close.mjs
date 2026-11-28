@@ -126,10 +126,18 @@ async function measureCachedSwitches(page, context, command, data) {
   const open = note => page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), note);
   const visible = note => page.evaluate(id => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: `note-${id}` }), note.id);
   await command('baseline', 'READY');
-  const groupSize = process.env.WAYPOINT_SWITCH_BENCHMARK === 'group' ? 3 : 1;
+  const soak = process.env.WAYPOINT_SWITCH_BENCHMARK === 'soak';
+  const groupSize = soak || process.env.WAYPOINT_SWITCH_BENCHMARK === 'group' ? 3 : 1;
+  const list = context.pages().find(view => view.url().includes('view=list'));
+  expect(list, 'the benchmark requires the list window').toBeDefined();
+  async function focusGroup(target) {
+    await command(target, 'FOCUSED');
+    await expect(list.locator('.section-label').filter({ hasText: `waypoint focus ${target} 筆記` })).toBeVisible();
+  }
   async function openGroup(target) {
     const notes = [], views = [];
     for (let i = 0; i < groupSize; i++) {
+      await focusGroup(target);
       const note = await page.evaluate(args => window.__TAURI_INTERNALS__.invoke('create_note', args),
         { contextId: `waypoint focus ${target}`, title: `Timing ${target} ${i + 1}` });
       await open(note);
@@ -140,6 +148,12 @@ async function measureCachedSwitches(page, context, command, data) {
       notes.push(note);
       views.push(view);
     }
+    // Focus can leave the fixture while new WebViews are being created.
+    await focusGroup(target);
+    for (const note of notes) {
+      if (!await visible(note)) await open(note);
+    }
+    for (const note of notes) await expect.poll(() => visible(note)).toBe(true);
     await command(`capture-${target}`, `CAPTURED ${groupSize}`);
     return { notes, views };
   }
@@ -164,7 +178,9 @@ async function measureCachedSwitches(page, context, command, data) {
     }
     await command('b', 'FOCUSED');
   }
-  for (let i = 0; i < 28; i++) {
+  const resources = [];
+  const measuredSwitches = soak ? 500 : 24;
+  for (let i = 0; i < measuredSwitches + 4; i++) {
     const target = i % 2 === 0 ? 'a' : 'b';
     if (pixels) {
       let waitForSource = i === 0;
@@ -175,7 +191,7 @@ async function measureCachedSwitches(page, context, command, data) {
           await expect.poll(async () => {
             response = await command(`pixel-${target}`);
             return response;
-          }).not.toBe('SOURCE_MARKER_MISSING');
+          }).not.toMatch(/^SOURCE_MARKER_MISSING/);
         } else {
           response = await command(`pixel-${target}`);
         }
@@ -190,7 +206,23 @@ async function measureCachedSwitches(page, context, command, data) {
       if (i >= 4) samples.push({ target, gaps, reversals, gapMs: gapTicks * 1000 / frequency, largestPollMs: interval * 1000 / frequency });
       continue;
     }
-    const response = await command(`measure-${target}`);
+    let response = await command(`measure-${target}`);
+    let deniedAttempts = 0;
+    while (soak && ['INVALID_START', 'TIMEOUT', 'DENIED'].includes(response)) {
+      const source = target === 'a' ? 'b' : 'a';
+      if (response === 'DENIED' && await command(`owner-${source}`) === 'FOCUSED' && deniedAttempts < 3) {
+        deniedAttempts++;
+        response = await command(`measure-${target}`);
+        continue;
+      }
+      if (await command(`owner-${target}`) !== 'INTERRUPTED_EXTERNAL') break;
+      expect(++externalInterruptions, 'external interruptions during soak').toBeLessThanOrEqual(3);
+      await command(source, 'FOCUSED');
+      const [shown, hidden] = source === 'a' ? [groupA, groupB] : [groupB, groupA];
+      for (const note of shown.notes) await expect.poll(() => visible(note)).toBe(true);
+      for (const note of hidden.notes) await expect.poll(() => visible(note)).toBe(false);
+      response = await command(`measure-${target}`);
+    }
     expect(response).toMatch(/^VISIBLE \d+ \d+ \d+ \d+ \d+ \d+$/);
     const [, hidden, visible, frequency, interval, sourceSpan, destinationSpan] = response.split(' ').map(Number);
     if (i >= 4) samples.push({
@@ -198,9 +230,20 @@ async function measureCachedSwitches(page, context, command, data) {
       sourceHideSpanMs: sourceSpan * 1000 / frequency, destinationShowSpanMs: destinationSpan * 1000 / frequency,
       largestPollMs: interval * 1000 / frequency,
     });
+    if (soak && i >= 3 && (i - 3) % 50 === 0) {
+      const usage = await command('resources');
+      expect(usage).toMatch(/^RESOURCES \d+ \d+$/);
+      const [, handles, privateBytes] = usage.split(' ').map(Number);
+      resources.push({ switches: i - 3, handles, privateBytes, pages: context.pages().length });
+    }
   }
   for (const view of [...groupA.views, ...groupB.views]) {
     expect(await view.evaluate(() => Boolean(window.__timedEditor) && window.__timedEditor === window.__waypointTiptapEditor)).toBe(true);
+  }
+  if (soak) {
+    await writeFile(path.join(data, 'switch-resources.json'), JSON.stringify(resources, null, 2));
+    expect(resources.every(sample => sample.pages === resources[0].pages)).toBe(true);
+    console.log(`Waypoint process resource samples (external interruptions: ${externalInterruptions}):`, JSON.stringify(resources));
   }
   if (pixels) {
     await writeFile(path.join(data, 'switch-pixels.json'), JSON.stringify(samples, null, 2));
@@ -253,7 +296,7 @@ async function verifyForeground(page, context, appPid, readLogs, data) {
     expect(readLogs()).toContain('foreground wakeup: WinEventHook installed');
     await command('a', 'FOCUSED');
     await expect.poll(active).toBe('waypoint focus a');
-    if (['1', 'pixel', 'group'].includes(process.env.WAYPOINT_SWITCH_BENCHMARK)) {
+    if (['1', 'pixel', 'group', 'soak'].includes(process.env.WAYPOINT_SWITCH_BENCHMARK)) {
       await measureCachedSwitches(page, context, command, data);
       return;
     }
@@ -777,20 +820,15 @@ async function runCase(mode) {
       if (mode === 'foreground') {
         expect(targets.some(target => target.type === 'page' && target.url.includes('view=list'))).toBe(true);
       }
-      const connection = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 3000 });
-      try {
-        // The HTTP target list can be ready before this CDP attachment sees the pages.
-        await expect.poll(() => {
-          context = connection.contexts().find(candidate =>
-            candidate.pages().some(view => view.url().includes(`noteId=${id}`)));
-          return Boolean(context);
-        }, { timeout: 2000 }).toBe(true);
-        browser = connection;
-      } catch (error) {
-        await connection.close();
-        throw error;
-      }
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 3000 });
     }).toPass({ timeout: 30000 });
+    // The HTTP target can have its requested URL before WebView2 commits that navigation.
+    // Keep one attachment while Playwright waits for the restored document.
+    await expect.poll(() => {
+      context = browser.contexts().find(candidate =>
+        candidate.pages().some(view => view.url().includes(`noteId=${id}`)));
+      return Boolean(context);
+    }, { timeout: 30000 }).toBe(true);
     const page = context.pages().find(page => page.url().includes(`noteId=${id}`));
     if (mode === 'load-retry') {
       await expect(page.getByRole('alert')).toContainText('無法載入筆記');
@@ -801,8 +839,8 @@ async function runCase(mode) {
       await page.getByRole('button', { name: '重新載入', exact: true }).click();
       console.log('PASS: damaged settings stay unchanged, summary remains visible, and editor can reload after repair');
     }
-    await expect(page.locator('.tiptap-editor')).toBeVisible();
-    await expect(page.locator('.note-window')).toHaveAttribute('data-ready', 'true');
+    await expect(page.locator('.tiptap-editor')).toBeVisible({ timeout: 30000 });
+    await expect(page.locator('.note-window')).toHaveAttribute('data-ready', 'true', { timeout: 30000 });
 
     if (mode === 'restart-batch') {
       for (const [noteId, body] of [[id, 'Native body'], ['regional-at-restart', 'Regional body']]) {

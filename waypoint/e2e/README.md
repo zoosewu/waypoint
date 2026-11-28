@@ -86,3 +86,5 @@ npm run test:native-close
 ## 前景偵測診斷
 
 啟動 Waypoint 前設定 `WAYPOINT_FOREGROUND_DIAGNOSTICS=1`，可啟用程序變更與每 30 秒的詳細心跳；其中包含視窗標題。關閉 Waypoint 並移除此環境變數後重新啟動即可恢復一般模式。一般模式只保留 context 變更紀錄，偵測不可用的同類連續訊息每分鐘最多一次；使用標題識別時，context 名稱仍可能來自視窗標題。這個開關只控制背景偵測的詳細紀錄。
+
+使用 `WAYPOINT_SWITCH_BENCHMARK=soak` 可在同一個 Windows 程序內測試兩組各三篇筆記。暖身四次後交替切換 500 次，每 50 次記錄 Waypoint 主程序的控制代碼數、私有記憶體位元組數，以及測試連線觀察到的 WebView 頁數。原始資料寫入隔離目錄的 `foreground/switch-resources.json`。測試會檢查頁數是否穩定，並確認六個編輯器都沿用原實例。記憶體數值不含 WebView2 子程序。

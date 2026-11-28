@@ -11,33 +11,21 @@
 //! 變化偵測：active_context_id 與 derive 出的新 ctx 不同才 emit，避免每次
 //! 輪詢都 flood 事件。
 
-use crate::context::derive_context_id;
 use crate::context::detector::FocusedWindowInfo;
-use crate::storage::app_config::AppConfig;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 mod wakeup;
 mod diagnostics;
 
-/// 判斷 watcher 從 detector 拿到的一個 info，是否應該觸發 active-context-changed
-/// emit。回傳新 ctx_id（要 emit 就 Some；自家視窗 / 空 process_name / ctx 沒變 = None）。
-/// 抽成 pure function 才能不啟 Tauri runtime 做 unit test。
-pub(crate) fn decide_event(
-    info: &FocusedWindowInfo,
-    self_pid: u32,
-    self_proc: &str,
-    current_ctx: Option<&str>,
-    config: &AppConfig,
-) -> Option<String> {
-    if info.process_name.is_empty() { return None; }
-    if info.pid == Some(self_pid) || is_self(self_proc, &info.process_name) {
-        return None;
-    }
-    let ctx_id = derive_context_id(info, config);
-    if ctx_id.is_empty() { return None; }
-    if current_ctx == Some(ctx_id.as_str()) { return None; }
-    Some(ctx_id)
+fn is_external(info: &FocusedWindowInfo, self_pid: u32, self_proc: &str) -> bool {
+    !info.process_name.is_empty() && info.pid != Some(self_pid) && !is_self(self_proc, &info.process_name)
+}
+
+fn update_active_context(active: &mut Option<String>, target: &str) -> bool {
+    if active.as_deref() == Some(target) { return false; }
+    *active = Some(target.to_owned());
+    true
 }
 
 /// 啟動前景視窗監聽 thread。lib.rs setup() 呼叫一次。
@@ -92,18 +80,7 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
         let detected = get_focused_window();
         if let Some(message) = diagnostics.observe(detected.as_ref(), Instant::now) { crate::write_log_line(&message); }
         let Some(info) = detected else { continue; };
-        // process_name 為空 = detector 抓不到 PID 對應 process 名（Linux _NET_WM_PID 缺、
-        // /proc/<pid>/comm 讀不到等）。略過避免把 active_context 設成 ""。
-        if info.process_name.is_empty() {
-            continue;
-        }
-        // 自家視窗識別優先用 PID 精確比對；fallback 用 process_name（涵蓋
-        // detector 抓不到 PID 的場景，例如 Linux _NET_WM_PID 缺失）。
-        // AppImage / Flatpak 環境下 process_name 不見得是 "waypoint"，PID 比對
-        // 才是權威。
-        if info.pid == Some(self_pid) || is_self(&self_proc, &info.process_name) {
-            continue;
-        }
+        if !is_external(&info, self_pid, &self_proc) { continue; }
         let access = crate::storage::context_access::read();
         let ctx_id = config_cache.context_id(&info);
         if ctx_id.is_empty() {
@@ -118,12 +95,7 @@ fn run(app: AppHandle, self_proc: String, self_pid: u32) {
         let changed = {
             let mut active = state.active_context_id.lock().unwrap();
             *state.active_window_info.lock().unwrap() = Some(info);
-            if active.as_deref() == Some(ctx_id) {
-                false
-            } else {
-                *active = Some(ctx_id.to_owned());
-                true
-            }
+            update_active_context(&mut active, ctx_id)
         };
         drop(access);
         if changed && mode_active {
@@ -175,44 +147,19 @@ mod tests {
     }
 
     #[test]
-    fn decide_event_emits_for_external_app() {
-        let cfg = AppConfig::default();
-        let r = decide_event(&info("firefox", Some(1234)), 999, "waypoint", None, &cfg);
-        assert_eq!(r.as_deref(), Some("firefox"));
+    fn recognizes_external_foreground_windows() {
+        assert!(is_external(&info("firefox", Some(1234)), 999, "waypoint"));
+        assert!(!is_external(&info("Waypoint.AppImage", Some(999)), 999, "waypoint"));
+        assert!(!is_external(&info("waypoint", None), 999, "waypoint"));
+        assert!(!is_external(&info("", Some(1234)), 999, "waypoint"));
     }
 
     #[test]
-    fn decide_event_filters_self_by_pid() {
-        let cfg = AppConfig::default();
-        let r = decide_event(&info("Waypoint.AppImage", Some(999)), 999, "waypoint", None, &cfg);
-        assert!(r.is_none(), "PID 等於 self_pid 必須過濾，process_name 不一致也無妨（修 AppImage/Flatpak 場景）");
-    }
-
-    #[test]
-    fn decide_event_filters_self_by_name_when_pid_missing() {
-        let cfg = AppConfig::default();
-        let r = decide_event(&info("waypoint", None), 999, "waypoint", None, &cfg);
-        assert!(r.is_none());
-    }
-
-    #[test]
-    fn decide_event_skip_empty_process_name() {
-        let cfg = AppConfig::default();
-        let r = decide_event(&info("", Some(1234)), 999, "waypoint", None, &cfg);
-        assert!(r.is_none(), "process_name 空字串時不應 emit 空 ctx");
-    }
-
-    #[test]
-    fn decide_event_skip_when_ctx_unchanged() {
-        let cfg = AppConfig::default();
-        let r = decide_event(&info("firefox", Some(1234)), 999, "waypoint", Some("firefox"), &cfg);
-        assert!(r.is_none(), "active ctx 已是 firefox 時不該重複 emit");
-    }
-
-    #[test]
-    fn decide_event_emits_when_ctx_changes() {
-        let cfg = AppConfig::default();
-        let r = decide_event(&info("chrome", Some(1234)), 999, "waypoint", Some("firefox"), &cfg);
-        assert_eq!(r.as_deref(), Some("chrome"));
+    fn assigns_only_changed_contexts() {
+        let mut active = None;
+        assert!(update_active_context(&mut active, "firefox"));
+        assert!(!update_active_context(&mut active, "firefox"));
+        assert!(update_active_context(&mut active, "chrome"));
+        assert_eq!(active.as_deref(), Some("chrome"));
     }
 }

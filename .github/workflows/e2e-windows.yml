@@ -10,6 +10,28 @@ permissions:
   contents: write
 
 jobs:
+  frontend-checks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: waypoint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: waypoint/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:render -- --workers=2
+
   e2e-windows:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -56,6 +78,11 @@ jobs:
         working-directory: waypoint
         shell: pwsh
         run: npm run build *>&1 | Tee-Object -FilePath logs/03-build-frontend.log; exit $LASTEXITCODE
+
+      - name: Rust unit tests
+        if: github.event_name == 'pull_request'
+        working-directory: waypoint/src-tauri
+        run: cargo test --locked
 
       - name: Build Tauri binary (release, no bundle)
         working-directory: waypoint
