@@ -396,6 +396,25 @@ async function verifyForeground(page, context, appPid, readLogs, data) {
     await command('a', 'FOCUSED');
     await staysExternal();
     const list = context.pages().find(candidate => candidate.url().includes('view=list'));
+    const label = `note-${regional.id}`;
+    const visible = () => page.evaluate(label => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label }), label);
+    const bounds = () => regionalPage.evaluate(() => window.__TAURI_INTERNALS__.invoke('cmd_current_window_bounds'));
+    const originalBounds = await bounds();
+    expect(originalBounds).not.toBeNull();
+    await regionalPage.evaluate(() => { window.__cachedEditor = window.__waypointTiptapEditor; });
+    await page.evaluate(label => window.__TAURI_INTERNALS__.invoke('cmd_minimize_window', { label }), label);
+    await expect.poll(bounds).toBeNull();
+    await command('b', 'FOCUSED');
+    await expect.poll(visible).toBe(false);
+    await command('a', 'FOCUSED');
+    await expect.poll(visible).toBe(true);
+    expect(await page.evaluate(label => window.__TAURI_INTERNALS__.invoke('plugin:window|is_minimized', { label }), label)).toBe(true);
+    await staysExternal();
+    await page.evaluate(note => window.__TAURI_INTERNALS__.invoke('cmd_open_note_window', { noteId: note.id, contextId: note.contextId }), regional);
+    await expect.poll(bounds).toEqual(originalBounds);
+    expect(await regionalPage.evaluate(() => window.__cachedEditor === window.__waypointTiptapEditor)).toBe(true);
+    await command('a', 'FOCUSED');
+    console.log('PASS: switching preserves minimization and external focus; explicit open restores the same editor and bounds');
     await list.evaluate(() => {
       const send = window.chrome.webview.postMessage.bind(window.chrome.webview);
       const callbacks = window.__TAURI_INTERNALS__.callbacks;
