@@ -387,6 +387,34 @@ test("flush stores logical geometry once and skips unchanged bounds", async ({ p
   expect(await page.evaluate(() => (window as any).__saveTest.settingsWrites.at(-1).windowBounds)).toEqual({ x: 240, y: 120, width: 840, height: 600 });
 });
 
+test("a newer scale event persists its bounds after an older position query fails", async ({ page }) => {
+  await mockNote(page);
+  await page.clock.install();
+  await page.evaluate(() => {
+    const ipc = (window as any).__TAURI_INTERNALS__;
+    const invoke = ipc.invoke;
+    const state = (window as any).__saveTest;
+    ipc.invoke = async (cmd: string, args: any) => {
+      if (cmd === "plugin:window|outer_position" && !state.failPosition) {
+        return new Promise((_, reject) => { state.failPosition = () => reject(new Error("window moved")); });
+      }
+      return invoke(cmd, args);
+    };
+    state.callbacks[state.listeners["tauri://move"]]({ payload: { x: 240, y: 120 } });
+  });
+  await page.clock.runFor(510);
+  await page.evaluate(() => {
+    const state = (window as any).__saveTest;
+    state.scale = 1;
+    state.callbacks[state.listeners["tauri://scale-change"]]({ payload: { scaleFactor: 1 } });
+  });
+  await page.clock.runFor(510);
+  await page.evaluate(() => (window as any).__saveTest.failPosition());
+  await expect.poll(() => page.evaluate(() => (window as any).__saveTest.settingsWrites)).toEqual([
+    { windowBounds: { x: 240, y: 120, width: 840, height: 600 } },
+  ]);
+});
+
 test("retry saves the latest bounds when a failed resize is reversed", async ({ page }) => {
   await mockNote(page);
   const result = await page.evaluate(async () => {
