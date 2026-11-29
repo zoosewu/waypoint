@@ -1,0 +1,6 @@
+job_id=141228990601
+job_name=build / build (windows-latest, x86_64-pc-windows-msvc)
+head_sha=4042e1b3db0a8d206517e7316ad3437156cadeca
+run_id=46225332020
+run_attempt=1
+size=26
