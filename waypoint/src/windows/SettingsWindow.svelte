@@ -1,4 +1,6 @@
 <script lang="ts">
+  let about = false;
+  import ReleasePanel from "./ReleasePanel.svelte";
   import { onMount, onDestroy } from "svelte";
   import { config as configApi, windows as windowsApi } from "../lib/api";
   import { createAsyncOperations } from "../lib/asyncOperations";
@@ -199,7 +201,13 @@
     <button class="close-btn" on:click={() => windowsApi.closeWindow("settings").catch(() => {})}>✕</button>
   </DraggableTitlebar>
 
+  <div class="settings-layout">
+  <nav class="pages" aria-label="設定頁面">
+    <button aria-pressed={!about} on:click={() => about = false}>一般</button>
+    <button aria-pressed={about} on:click={() => about = true}>關於</button>
+  </nav>
   <div class="content">
+    {#if about}<ReleasePanel about />{:else}
     {#if !loaded && !errors["config-load"]}<p role="status">載入設定中…</p>{/if}
     {#if errors["config-load"]}
       <div role="alert">{errors["config-load"]} <button disabled={pending.has("config-load")} on:click={loadConfig}>重新載入設定</button></div>
@@ -329,10 +337,15 @@
       {#if errors.transparent}<p class="message" role="alert">{errors.transparent}</p>{/if}
     </section>
 
+    {/if}
+  </div>
   </div>
 </div>
 
 <style>
+  .settings-layout { display: flex; min-height: 0; flex: 1; }
+  .pages { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-right: 1px solid var(--border); }
+  .pages [aria-pressed="true"] { color: var(--text-link); background: var(--bg-selected); }
   .settings-window {
     display: flex;
     flex-direction: column;

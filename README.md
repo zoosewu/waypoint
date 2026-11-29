@@ -2,7 +2,7 @@
 
 跨平台浮動筆記。一個快捷鍵叫出筆記列表，按應用程式自動切換不同的筆記集合，邊看筆記邊操作其他軟體。
 
-[![Latest release](https://img.shields.io/github/v/release/I321I/waypoint)](https://github.com/I321I/waypoint/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/zoosewu/waypoint)](https://github.com/zoosewu/waypoint/releases/latest)
 
 ## 特色
 
@@ -34,7 +34,7 @@
 
 ## 安裝
 
-從 [Releases](https://github.com/I321I/waypoint/releases/latest) 下載對應平台檔案：
+從 [Releases](https://github.com/zoosewu/waypoint/releases/latest) 下載對應平台檔案：
 
 | 平台 | 檔案 |
 |---|---|
@@ -89,6 +89,10 @@ act -j e2e-linux
 
 開發規範與 CI 流程詳見 [CLAUDE.md](CLAUDE.md)。
 
+## 更新
+
+啟動一分鐘後會自動檢查新版本，之後每天檢查一次。列表右下角會提示新的主版或次版；設定的「關於」頁可手動檢查所有版本、查看版本說明或關閉自動檢查。Flatpak 請從 Release 頁面取得對應架構的套件。
+
 ## 授權
 
-MIT
+Waypoint 採 [GNU AGPL-3.0-only](LICENSE) 授權。如需以其他條款使用或散布，例如整合至閉源產品，可透過 [GitHub Issues](https://github.com/zoosewu/waypoint/issues) 聯繫作者取得商業授權。

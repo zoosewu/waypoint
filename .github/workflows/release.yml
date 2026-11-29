@@ -1,194 +1,90 @@
 name: Release
-
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
+permissions:
+  contents: read
 
 jobs:
-  release:
-    permissions:
-      contents: write
-      # gh run view --log 需要 actions:read 才能讀同 run 的 log（給 push-log-on-failure step 用）
-      actions: read
+  build:
+    uses: zoosewu/zoo-release/.github/workflows/tauri-build.yml@v1
+    with:
+      project-path: waypoint
+      package-manager: pnpm
+      targets: >-
+        [{"os":"windows-latest","target":"x86_64-pc-windows-msvc"},
+         {"os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},
+         {"os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu"}]
+      before-build: node scripts/release-version.mjs && pnpm run build
+    secrets: inherit
+
+  # universal-apple-darwin is a Tauri bundle target, not an installable rustup target.
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - working-directory: waypoint
+        run: |
+          npm ci
+          VERSION="${GITHUB_REF_NAME#v}" node scripts/release-version.mjs
+          npm run build
+          npm run tauri -- build --target universal-apple-darwin
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.ZOO_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.ZOO_SIGNING_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-universal
+          if-no-files-found: error
+          path: |
+            waypoint/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            waypoint/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz*
+
+  flatpak:
+    needs: build
     strategy:
-      fail-fast: false
       matrix:
         include:
-          - platform: windows-latest
-            args: ''
-          - platform: ubuntu-22.04
-            args: ''
-          - platform: ubuntu-22.04-arm
-            args: '--target aarch64-unknown-linux-gnu'
-          - platform: macos-latest
-            args: '--target universal-apple-darwin'
-
-    runs-on: ${{ matrix.platform }}
-    # 不依賴 GitHub 預設 360 min job timeout — flatpak chain 卡住會吃光 6h 才被砍且 conclusion=cancelled
-    # 沒 step-timeout 因此沒 ci-logs（v0.2.11 ubuntu 兩個就栽在這）。90 min 是大 step 上限。
-    timeout-minutes: 90
-
+          - {os: ubuntu-22.04, arch: x86_64}
+          - {os: ubuntu-22.04-arm, arch: aarch64}
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Build release notes from tag annotation
-        id: notes
-        shell: bash
-        run: |
-          git fetch --tags --force origin >/dev/null 2>&1 || true
-          msg=$(git for-each-ref --format='%(contents:body)' "refs/tags/${{ github.ref_name }}" 2>/dev/null || true)
-          if [ -z "$msg" ]; then
-            msg=$(git tag -l --format='%(contents)' "${{ github.ref_name }}")
-          fi
-          if [ -z "$msg" ]; then
-            msg="(此版本沒有附 tag 註解)"
-          fi
-          {
-            echo "body<<WAYPOINT_EOF"
-            echo "## 本版修正"
-            echo ""
-            echo "$msg"
-            echo ""
-            echo "---"
-            echo ""
-            echo "## 安裝方式"
-            echo "- **Windows**：下載 \`.msi\` 或 \`-setup.exe\` 安裝"
-            echo "- **Steam Deck（Flatpak，推薦）**：下載 \`_x86_64.flatpak\`，Desktop Mode 執行 \`flatpak install --user ./io.github.i321i.waypoint_x86_64.flatpak\`"
-            echo "- **Linux x86_64（AppImage）**：下載 \`_amd64.AppImage\`，賦予執行權限後執行"
-            echo "- **Linux aarch64（Flatpak）**：下載 \`_aarch64.flatpak\`，執行 \`flatpak install --user ./io.github.i321i.waypoint_aarch64.flatpak\`"
-            echo "- **Linux aarch64（AppImage）**：下載 \`_aarch64.AppImage\`，賦予執行權限後執行"
-            echo "- **macOS**：下載 \`.dmg\` 安裝"
-            echo "WAYPOINT_EOF"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.platform == 'ubuntu-22.04-arm' && 'aarch64-unknown-linux-gnu' || '' }}
-
-      - name: Install Linux dependencies
-        if: startsWith(matrix.platform, 'ubuntu')
-        run: |
+          name: release-${{ matrix.arch }}-unknown-linux-gnu
+          path: packages
+      - run: |
+          dpkg-deb -x packages/*.deb unpacked
+          cp unpacked/usr/bin/waypoint waypoint/flatpak/waypoint
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm
-
-      - name: Install aarch64 cross-compile tools
-        if: matrix.platform == 'ubuntu-22.04-arm'
-        run: |
-          sudo apt-get install -y gcc-aarch64-linux-gnu
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV
-
-      - name: Install frontend dependencies
-        working-directory: waypoint
-        run: npm install
-
-      - name: Build frontend
-        working-directory: waypoint
-        run: npm run build
-
-      - name: Build Tauri
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: waypoint
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Waypoint ${{ github.ref_name }}'
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
-
-      - name: Install flatpak-builder
-        if: startsWith(matrix.platform, 'ubuntu')
-        run: |
           sudo apt-get install -y flatpak flatpak-builder
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install -y flathub org.gnome.Platform//46 org.gnome.Sdk//46
-
-      - name: Build Flatpak
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          cp waypoint/src-tauri/target/release/waypoint waypoint/flatpak/waypoint
-          flatpak-builder --repo=flatpak-repo --force-clean --arch=x86_64 flatpak-build \
-            waypoint/flatpak/io.github.i321i.waypoint.yml
-          flatpak build-bundle flatpak-repo \
-            io.github.i321i.waypoint_x86_64.flatpak \
-            io.github.i321i.waypoint --arch=x86_64 \
-            --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
-
-      - name: Build Flatpak (aarch64)
-        if: matrix.platform == 'ubuntu-22.04-arm'
-        run: |
-          cp waypoint/src-tauri/target/aarch64-unknown-linux-gnu/release/waypoint waypoint/flatpak/waypoint
-          flatpak-builder --repo=flatpak-repo --force-clean --arch=aarch64 flatpak-build \
-            waypoint/flatpak/io.github.i321i.waypoint.yml
-          flatpak build-bundle flatpak-repo \
-            io.github.i321i.waypoint_aarch64.flatpak \
-            io.github.i321i.waypoint --arch=aarch64 \
-            --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
-
-      - name: Upload Flatpak to Release
-        if: matrix.platform == 'ubuntu-22.04'
-        uses: softprops/action-gh-release@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          flatpak-builder --repo=flatpak-repo --force-clean flatpak-build waypoint/flatpak/io.github.i321i.waypoint.yml
+          flatpak build-bundle flatpak-repo io.github.i321i.waypoint_${{ matrix.arch }}.flatpak io.github.i321i.waypoint --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ github.ref_name }}
-          files: io.github.i321i.waypoint_x86_64.flatpak
+          name: release-flatpak-${{ matrix.arch }}
+          path: '*.flatpak'
+          if-no-files-found: error
 
-      - name: Upload Flatpak to Release (aarch64)
-        if: matrix.platform == 'ubuntu-22.04-arm'
-        uses: softprops/action-gh-release@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ github.ref_name }}
-          files: io.github.i321i.waypoint_aarch64.flatpak
-
-      # 失敗時用 gh CLI（已 auth via runner GITHUB_TOKEN）拉自己 job 的失敗 log，
-      # 推到 ci-logs/<sha>-release-<platform>-<attempt> 孤兒分支供本機免 token 拉取。
-      # 起因：mac/aarch64 build 從 v0.2.1 起連續失敗 5 次，沒人 debug 因為 GitHub API
-      # logs endpoint 對公開 repo 也要 token。
-      - name: Push logs to ci-logs branch on failure
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set +e
-          cd "$GITHUB_WORKSPACE"
-          PLATFORM_TAG=$(echo "${{ matrix.platform }}-${{ matrix.args }}" | tr -c 'A-Za-z0-9.-' '_' | cut -c1-60)
-          BR="ci-logs/${{ github.sha }}-release-${PLATFORM_TAG}-${{ github.run_attempt }}"
-          mkdir -p logs
-          # gh CLI 在 ubuntu/macos/windows runner 都預裝，用 GH_TOKEN 認證
-          gh run view ${{ github.run_id }} --log-failed > logs/failed-step.log 2>&1 || \
-            gh run view ${{ github.run_id }} --log > logs/all-steps.log 2>&1 || true
-          {
-            echo "platform=${{ matrix.platform }}"
-            echo "args=${{ matrix.args }}"
-            echo "runner_os=$(uname -a 2>/dev/null || cmd /c ver 2>/dev/null || echo unknown)"
-            echo "rustc=$(rustc --version 2>/dev/null || echo missing)"
-            echo "cargo=$(cargo --version 2>/dev/null || echo missing)"
-            echo "github.sha=${{ github.sha }}"
-            echo "github.run_id=${{ github.run_id }}"
-            echo "github.run_attempt=${{ github.run_attempt }}"
-          } > logs/_meta.txt
-          ls -la logs/ > logs/_INDEX.txt 2>&1 || true
-          git config user.email "ci-bot@waypoint"
-          git config user.name "ci-bot"
-          git checkout --orphan "$BR"
-          git rm -rf . >/dev/null 2>&1 || true
-          git add -A logs/
-          git commit -m "ci log release ${{ github.sha }} ${PLATFORM_TAG} attempt ${{ github.run_attempt }}" --allow-empty
-          git push origin "$BR" --force
+  release:
+    needs: [build, mac, flatpak]
+    permissions:
+      contents: write
+    uses: zoosewu/zoo-release/.github/workflows/release.yml@v1
+    secrets: inherit
+    with:
+      name: Waypoint
+      publish: ${{ !contains(github.ref_name, '-test.') }}
+      platforms: >-
+        {"windows-x86_64":"*_x64-setup.exe",
+         "darwin-x86_64":"*.app.tar.gz","darwin-aarch64":"*.app.tar.gz",
+         "linux-x86_64":"*_amd64.AppImage","linux-aarch64":"*_aarch64.AppImage"}

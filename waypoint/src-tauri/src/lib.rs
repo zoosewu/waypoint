@@ -10,6 +10,7 @@ mod tray;
 mod window_cache;
 mod note_close;
 mod session_capture;
+mod updates;
 
 use state::AppState;
 use tauri::Manager;
@@ -114,6 +115,7 @@ pub fn run() {
     }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState::default())
@@ -177,6 +179,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            updates::update_view, updates::update_preference, updates::check_update,
+            updates::download_update, updates::cancel_update, updates::install_update,
             commands::notes::list_notes,
             commands::flush::cmd_note_ready,
             commands::notes::list_note_summaries,
@@ -232,6 +236,7 @@ pub fn run() {
             commands::diag::cmd_log_diag,
         ])
         .setup(|app| {
+            updates::start(app.handle());
             // 兩個初始化都用容錯方式：即使 tray 失敗（如 Steam Deck 無 StatusNotifier
             // 或 Flatpak runtime 缺 libayatana-appindicator3.so），至少 hotkey 仍可能
             // 工作；反之亦然。失敗原因寫入 log 檔供回報。

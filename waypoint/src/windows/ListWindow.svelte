@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReleasePanel from "./ReleasePanel.svelte";
   import { onMount, onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import GlobalSection from "./list/GlobalSection.svelte";
@@ -136,6 +137,7 @@
       />
     {/if}
   </div>
+  <ReleasePanel />
 </div>
 
 <style>

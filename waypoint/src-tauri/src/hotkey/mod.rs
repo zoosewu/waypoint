@@ -664,6 +664,17 @@ fn snapshot_labels(app: &AppHandle, labels: &[String]) -> crate::storage::app_se
     }).collect();
     AppSession { open_notes, list_open: labels.iter().any(|label| label == "list") }
 }
+pub(crate) async fn prepare_restart(app: &AppHandle) -> Result<(), String> {
+    crate::commands::flush::flush_notes(app).await?;
+    crate::session_capture::save_visible(app, None).map_err(|error| error.to_string())?;
+    let visible = visible_window_labels(app);
+    {
+        let _access = crate::storage::context_access::read();
+        crate::storage::app_session::save(&snapshot_labels(app, &visible)).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 /// 重新啟動 Waypoint：
 /// 1. 把當下開啟的筆記視窗寫入 app_session.json
 /// 2. 以目前 binary 執行新 process
@@ -672,13 +683,7 @@ fn snapshot_labels(app: &AppHandle, labels: &[String]) -> crate::storage::app_se
 /// 啟動時 lib.rs 會讀 app_session.json 並還原這些視窗。
 #[tauri::command]
 pub async fn cmd_restart_app(app: AppHandle) -> Result<(), String> {
-    crate::commands::flush::flush_notes(&app).await?;
-    crate::session_capture::save_visible(&app, None).map_err(|error| error.to_string())?;
-    let visible = visible_window_labels(&app);
-    {
-        let _access = crate::storage::context_access::read();
-        crate::storage::app_session::save(&snapshot_labels(&app, &visible)).map_err(|error| error.to_string())?;
-    }
+    prepare_restart(&app).await?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // 以獨立 process 啟動，避免成為 child（父死 child 受影響）。
     #[cfg(unix)]
