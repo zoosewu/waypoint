@@ -245,9 +245,12 @@ async function measureCachedSwitches(page, context, command, data) {
         await command(target === 'a' ? 'b' : 'a', 'FOCUSED');
         waitForSource = true;
       } while (true);
-      expect(response).toMatch(/^PIXEL \d+ \d+ \d+ \d+ \d+$/);
-      const [, gaps, reversals, gapTicks, interval, frequency] = response.split(' ').map(Number);
-      if (i >= 4) samples.push({ target, gaps, reversals, gapMs: gapTicks * 1000 / frequency, largestPollMs: interval * 1000 / frequency });
+      expect(response).toMatch(/^PIXEL \d+ \d+ \d+ \d+ \d+ \d+$/);
+      const [, gaps, reversals, gapTicks, interval, arrived, frequency] = response.split(' ').map(Number);
+      if (i >= 4) samples.push({
+        target, gaps, reversals, gapMs: gapTicks * 1000 / frequency,
+        firstDestinationMs: arrived * 1000 / frequency, largestPollMs: interval * 1000 / frequency,
+      });
       continue;
     }
     let response = await command(`measure-${target}`);

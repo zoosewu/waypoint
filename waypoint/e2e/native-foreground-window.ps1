@@ -131,8 +131,8 @@ public static class WaypointForegroundTest {
                 }
                 return;
             }
-            if (!Focus(external)) { Console.WriteLine("DENIED"); return; }
             var timer = Stopwatch.StartNew();
+            if (!Focus(external)) { Console.WriteLine("DENIED"); return; }
             long arrived = -1, previous = 0, largest = 0, gapStart = -1, gapTicks = 0;
             int gaps = 0, reversals = 0;
             uint last = from;
@@ -150,7 +150,7 @@ public static class WaypointForegroundTest {
                 last = pixel;
                 if (arrived >= 0 && now - arrived >= Stopwatch.Frequency / 10) {
                     if (gapStart >= 0) gapTicks += now - gapStart;
-                    Console.WriteLine("PIXEL " + gaps + " " + reversals + " " + gapTicks + " " + largest + " " + Stopwatch.Frequency); return;
+                    Console.WriteLine("PIXEL " + gaps + " " + reversals + " " + gapTicks + " " + largest + " " + arrived + " " + Stopwatch.Frequency); return;
                 }
             }
             Console.WriteLine("DESTINATION_MARKER_MISSING");
