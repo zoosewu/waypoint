@@ -12,7 +12,7 @@
 3. 純文件 / CI 設定 commit 若不影響邏輯，可用 `[skip ci]` 訊息（即使在 master 也不跑）
 4. 發 tag 前必須**全部綠燈**（缺一不可）：
    - 本機 `act -j e2e-linux` 綠
-   - GitHub `e2e-linux` 綠（如有觸發；目前 workflow_dispatch only，act 已涵蓋）
+   - GitHub `e2e-linux` 綠（發行流程或更新機制的 PR 會觸發，其他分支可手動執行）
    - GitHub `e2e-windows` 綠
    - GitHub `e2e-mac` 綠
    - **上一次 release.yml run 必須成功**：包括 ubuntu-22.04 / ubuntu-22.04-arm / windows-latest / macos-latest 所有 matrix job 都 conclusion=success（不能只看主 conclusion，要看每個 job）
