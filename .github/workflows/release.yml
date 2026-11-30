@@ -41,13 +41,16 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.ZOO_SIGNING_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.ZOO_SIGNING_PASSWORD }}
+      - name: Stage universal installer and signed updater at the artifact root
+        run: |
+          bundle=waypoint/src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir -p "$RUNNER_TEMP/mac-release"
+          cp "$bundle"/dmg/*.dmg "$bundle"/macos/*.app.tar.gz "$bundle"/macos/*.app.tar.gz.sig "$RUNNER_TEMP/mac-release/"
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos-universal
           if-no-files-found: error
-          path: |
-            waypoint/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-            waypoint/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz*
+          path: ${{ runner.temp }}/mac-release/*
 
   flatpak:
     needs: build
