@@ -70,6 +70,10 @@ describe("筆記視窗幾何即時記憶", () => {
     const posAfterSet = await invokeCmd("cmd_get_window_position", { label: `note-${noteId}` });
     assert.equal(posAfterSet.ok, true, posAfterSet.error);
 
+    const scale = await invokeCmd("plugin:window|scale_factor", { label: `note-${noteId}` });
+    assert.equal(scale.ok, true, scale.error);
+    assert.ok(scale.value > 0);
+
     // 關掉視窗
     await invokeCmd("cmd_close_note_window", { noteId });
     await browser.waitUntil(
@@ -85,10 +89,10 @@ describe("筆記視窗幾何即時記憶", () => {
       wb !== null && wb !== undefined,
       `settings.windowBounds 為 null/undefined。posAfterSet=${JSON.stringify(posAfterSet.value)}, settings=${JSON.stringify(readBack.value?.settings)}`
     );
-    assert.ok(
-      Math.abs(wb.x - posAfterSet.value[0]) <= 5,
-      `windowBounds.x ${wb.x} 應接近 cmd_get_window_position ${posAfterSet.value[0]}`
-    );
+    for (const [index, axis] of ["x", "y"].entries()) {
+      const logical = Math.round(posAfterSet.value[index] / scale.value);
+      assert.ok(Math.abs(wb[axis] - logical) <= 5, `saved ${axis}=${wb[axis]}, expected logical ${logical}`);
+    }
 
     // 重開
     const before2 = await browser.getWindowHandles();
@@ -103,12 +107,12 @@ describe("筆記視窗幾何即時記憶", () => {
     // tolerance 100：openbox 等 WM 有 placement policy 可能會微調位置，
     // 重點是 save→reopen 有把幾何保留（與 default 0,0 不同），WM 的微調可接受。
     assert.ok(
-      Math.abs(x - wb.x) <= 100,
-      `重開後 x ${x} 應接近 saved ${wb.x}`,
+      Math.abs(x - posAfterSet.value[0]) <= 100,
+      `重開後 x ${x} 應接近 physical ${posAfterSet.value[0]}`,
     );
     assert.ok(
-      Math.abs(y - wb.y) <= 100,
-      `重開後 y ${y} 應接近 saved ${wb.y}`,
+      Math.abs(y - posAfterSet.value[1]) <= 100,
+      `重開後 y ${y} 應接近 physical ${posAfterSet.value[1]}`,
     );
 
     // cleanup
