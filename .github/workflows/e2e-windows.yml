@@ -85,7 +85,19 @@ jobs:
         shell: pwsh
         run: npx tauri build --no-bundle *>&1 | Tee-Object -FilePath logs/04-tauri-build.log; exit $LASTEXITCODE
 
-      - name: Download msedgedriver matching installed Edge version
+      - name: Install current Evergreen WebView2 for desktop tests
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/?LinkId=2124701' -OutFile $installer
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )CN=Microsoft Corporation(,|$)') {
+            throw 'WebView2 installer does not have a valid Microsoft signature'
+          }
+          $setup = Start-Process $installer -ArgumentList '/silent','/install' -Wait -PassThru -WindowStyle Hidden
+          if ($setup.ExitCode -ne 0) { throw "WebView2 installer exited with $($setup.ExitCode)" }
+
+      - name: Download msedgedriver matching installed WebView2 version
         # runner 內建的 msedgedriver (C:\SeleniumWebDrivers) 跟 Edge browser 各自更新，
         # 經常不對版（v0.2.21~v0.2.23 e2e-windows 連續紅，driver 148 / browser 147）。
         # 改成偵測 Edge 真實版本後從 Microsoft CDN 抓對應 driver。多個 URL fallback：
