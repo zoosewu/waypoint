@@ -194,16 +194,17 @@ jobs:
               Add-LocalGroupMember -Group $users -Member $account
             }
             $shared = New-Item -ItemType Directory -Path (Join-Path $PWD 'logs/desktop')
-            Copy-Item -LiteralPath $env:WAYPOINT_NATIVE_DRIVER -Destination $shared.FullName
-            $env:WAYPOINT_NATIVE_DRIVER = Join-Path $shared.FullName 'msedgedriver.exe'
+            # Both the driver and browser profile live outside the uploaded logs.
             & icacls $shared.FullName /grant "*$($account.SID.Value):(OI)(CI)M"
             if ($LASTEXITCODE) { throw 'Could not grant access to the desktop log directory' }
             $scratch = New-Item -ItemType Directory -Path (Join-Path $env:PUBLIC ('waypoint-' + [guid]::NewGuid()))
             & icacls $scratch.FullName /grant "*$($account.SID.Value):(OI)(CI)M"
             if ($LASTEXITCODE) { throw 'Could not grant access to the desktop test profile' }
+            Copy-Item -LiteralPath $env:WAYPOINT_NATIVE_DRIVER -Destination $scratch.FullName
+            $env:WAYPOINT_NATIVE_DRIVER = Join-Path $scratch.FullName 'msedgedriver.exe'
             $env:TEMP = $env:TMP = $env:HOME = $scratch.FullName
             $env:LOCALAPPDATA = $env:APPDATA = $scratch.FullName
-            $driver = Start-Process -FilePath (Get-Command node.exe).Source -Credential $credential -LoadUserProfile -WindowStyle Hidden -WorkingDirectory $PWD.Path -ArgumentList 'node_modules/@wdio/cli/bin/wdio.js','run','e2e/wdio.conf.js' -Wait -PassThru -RedirectStandardOutput "$shared/wdio.log" -RedirectStandardError "$shared/wdio-errors.log"
+            $driver = Start-Process -FilePath (Get-Command node.exe).Source -Credential $credential -LoadUserProfile -WindowStyle Hidden -WorkingDirectory $PWD.Path -ArgumentList 'node_modules/@wdio/cli/bin/wdio.js','run','e2e/wdio.conf.js','--bail','1' -Wait -PassThru -RedirectStandardOutput "$shared/wdio.log" -RedirectStandardError "$shared/wdio-errors.log"
             Get-Content "$shared/wdio.log" -Tail 50
             Get-Content "$shared/wdio-errors.log" -Tail 30
             exit $driver.ExitCode

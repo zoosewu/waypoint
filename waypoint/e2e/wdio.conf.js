@@ -1,6 +1,6 @@
 // WebdriverIO + tauri-driver 設定
 // Windows CI attaches EdgeDriver to a dedicated Waypoint WebView2 profile.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -76,21 +76,42 @@ export const config = {
       });
       process.once("exit", () => { app?.kill(); tauriDriver?.kill(); });
       const deadline = Date.now() + 30000;
-      let ready = false;
-      let detail = "";
-      while (Date.now() < deadline) {
+      let address;
+      const details = new Map();
+      while (!address && Date.now() < deadline) {
         if (app.exitCode !== null) throw new Error(`Waypoint exited before WebView2 startup: ${app.exitCode}`);
-        try {
-          const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) });
-          const pages = await response.json();
-          ready = pages.some(page => page.url.includes("view=list"));
-          if (ready) break;
-          detail = `target types: ${pages.map(page => page.type).join(", ")}`;
-        } catch (error) { detail = error.cause?.code ?? error.message; }
-        await new Promise(resolve => setTimeout(resolve, 150));
+        for (const host of ["127.0.0.1", "[::1]"]) {
+          try {
+            const response = await fetch(`http://${host}:${port}/json/list`, { signal: AbortSignal.timeout(1500) });
+            const pages = await response.json();
+            if (pages.some(page => page.url.includes("view=list"))) {
+              address = `${host}:${port}`;
+              break;
+            }
+            details.set(host, pages.map(page => page.type).join(", "));
+          } catch (error) { details.set(host, error.cause?.code ?? error.message); }
+        }
+        if (!address) await new Promise(resolve => setTimeout(resolve, 150));
       }
-      if (!ready) throw new Error(`Waypoint CDP on port ${port} did not expose the list: ${detail}`);
-      capabilities["ms:edgeOptions"].debuggerAddress = `127.0.0.1:${port}`;
+      if (!address) {
+        try {
+          execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
+            $browsers = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=${app.pid}")
+            Write-Output "Waypoint WebView2 browser processes: $($browsers.Count)"
+            foreach ($browser in $browsers) {
+              $portArg = [regex]::Match($browser.CommandLine, '--remote-debugging-port=[0-9]+').Value
+              $profileMatches = $browser.CommandLine -like ('*' + $env:WEBVIEW2_USER_DATA_FOLDER + '*')
+              Write-Output "WebView2 pid=$($browser.ProcessId) portArg=$portArg testProfile=$profileMatches"
+              Get-NetTCPConnection -State Listen -OwningProcess $browser.ProcessId -ErrorAction SilentlyContinue | Select-Object LocalAddress,LocalPort
+            }
+            foreach ($key in 'HKCU:', 'HKLM:') {
+              Get-ItemProperty -LiteralPath "$key\\Software\\Policies\\Microsoft\\Edge" -ErrorAction SilentlyContinue | Select-Object PSPath,RemoteDebuggingAllowed,DeveloperToolsAvailability
+            }
+          `], { env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: profile }, stdio: "inherit", timeout: 15000 });
+        } catch (error) { console.warn("WebView2 diagnostics:", error.message.split("\n")[0]); }
+        throw new Error(`Waypoint CDP on port ${port} did not expose the list: ${JSON.stringify(Object.fromEntries(details))}`);
+      }
+      capabilities["ms:edgeOptions"].debuggerAddress = address;
       tauriDriver = spawn(process.env.WAYPOINT_NATIVE_DRIVER, ["--port=4444"], { stdio: "inherit" });
       await waitForPort(4444, "127.0.0.1", 20000);
       return;
