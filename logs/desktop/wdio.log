@@ -1,0 +1,43 @@
+2026-12-01T08:21:24.688Z INFO @wdio/cli:launcher: Run onPrepare hook
+
+Execution of 18 workers started at 2026-12-01T08:21:24.699Z
+
+2026-12-01T08:21:24.703Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T08:21:24.703Z INFO @wdio/xvfb: XvfbManager.init() called
+2026-12-01T08:21:24.704Z INFO @wdio/xvfb: Xvfb not needed on current platform
+2026-12-01T08:21:24.705Z INFO @wdio/local-runner: Start worker 0-0 with arg: run e2e/wdio.conf.js --bail 1
+2026-12-01T08:21:24.777Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T08:21:24.778Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T08:21:24.778Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-0] 2026-12-01T08:21:26.498Z INFO @wdio/local-runner: Run worker command: run
+[0-0] Waypoint WebView2 browser processes: 1
+[0-0] WebView2 pid=2808 portArg=--remote-debugging-port=62640 testProfile=True
+[0-0] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/altf4-close.spec.js
+[0-0] 2026-12-01T08:22:00.934Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-0] 2026-12-01T08:22:00.934Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-0] 2026-12-01T08:22:00.936Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-0] 2026-12-01T08:22:00.948Z INFO webdriver: Retrying 1/3
+[0-0] 2026-12-01T08:22:00.948Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-0] 2026-12-01T08:22:01.455Z INFO webdriver: Retrying 2/3
+[0-0] 2026-12-01T08:22:01.455Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-0] 2026-12-01T08:22:02.458Z INFO webdriver: Retrying 3/3
+[0-0] 2026-12-01T08:22:02.458Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-0] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/altf4-close.spec.js (1 retries)
+2026-12-01T08:22:02.679Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+
+ "spec" Reporter:
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-0] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-0]
+[MicrosoftEdge (unknown) #0-0] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-0] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-0]
+
+
+Spec Files:	 0 passed, 1 failed, 18 total (6% completed) in 00:00:37  
+
+2026-12-01T08:22:02.764Z INFO @wdio/local-runner: Shutting down spawned worker
+2026-12-01T08:22:03.015Z INFO @wdio/local-runner: Waiting for 0 to shut down gracefully
+2026-12-01T08:22:03.016Z INFO @wdio/local-runner: shutting down
+2026-12-01T08:22:03.016Z INFO @wdio/cli:launcher: Run onComplete hook
