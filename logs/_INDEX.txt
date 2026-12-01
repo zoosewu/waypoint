@@ -1,0 +1,9 @@
+total 172
+drwxr-xr-x 1 runneradmin 197121      0 Dec  1 05:57 .
+drwxr-xr-x 1 runneradmin 197121      0 Dec  1 05:57 ..
+-rw-r--r-- 1 runneradmin 197121   1176 Dec  1 05:57 02-npm-install.log
+-rw-r--r-- 1 runneradmin 197121  11005 Dec  1 05:57 03-build-frontend.log
+-rw-r--r-- 1 runneradmin 197121  23208 Dec  1 05:57 04-tauri-build.log
+-rw-r--r-- 1 runneradmin 197121   1652 Dec  1 05:47 05-msedgedriver-setup.log
+-rw-r--r-- 1 runneradmin 197121      0 Dec  1 05:57 _INDEX.txt
+-rw-r--r-- 1 runneradmin 197121 122329 Dec  1 05:57 wdio-full.log
