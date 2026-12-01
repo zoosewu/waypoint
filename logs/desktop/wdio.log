@@ -1,0 +1,466 @@
+2026-12-01T07:36:11.114Z INFO @wdio/cli:launcher: Run onPrepare hook
+
+Execution of 18 workers started at 2026-12-01T07:36:11.122Z
+
+2026-12-01T07:36:11.124Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:36:11.124Z INFO @wdio/xvfb: XvfbManager.init() called
+2026-12-01T07:36:11.125Z INFO @wdio/xvfb: Xvfb not needed on current platform
+2026-12-01T07:36:11.126Z INFO @wdio/local-runner: Start worker 0-0 with arg: run e2e/wdio.conf.js
+2026-12-01T07:36:11.595Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:36:11.596Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:36:11.596Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-0] 2026-12-01T07:36:12.814Z INFO @wdio/local-runner: Run worker command: run
+[0-0] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/altf4-close.spec.js
+[0-0] 2026-12-01T07:36:43.121Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-0] 2026-12-01T07:36:43.121Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-0] 2026-12-01T07:36:43.123Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-0] 2026-12-01T07:36:43.129Z INFO webdriver: Retrying 1/3
+[0-0] 2026-12-01T07:36:43.129Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-0] 2026-12-01T07:36:43.641Z INFO webdriver: Retrying 2/3
+[0-0] 2026-12-01T07:36:43.641Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-0] 2026-12-01T07:36:44.653Z INFO webdriver: Retrying 3/3
+[0-0] 2026-12-01T07:36:44.653Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-0] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/altf4-close.spec.js (1 retries)
+2026-12-01T07:36:44.871Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:36:44.871Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:36:44.872Z INFO @wdio/local-runner: Start worker 0-1 with arg: run e2e/wdio.conf.js
+2026-12-01T07:36:45.591Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:36:45.591Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:36:45.591Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-1] 2026-12-01T07:36:46.909Z INFO @wdio/local-runner: Run worker command: run
+[0-1] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/auto-context-switch.spec.js
+[0-1] 2026-12-01T07:37:17.170Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-1] 2026-12-01T07:37:17.170Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-1] 2026-12-01T07:37:17.172Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-1] 2026-12-01T07:37:17.178Z INFO webdriver: Retrying 1/3
+[0-1] 2026-12-01T07:37:17.178Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-1] 2026-12-01T07:37:17.692Z INFO webdriver: Retrying 2/3
+[0-1] 2026-12-01T07:37:17.692Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-1] 2026-12-01T07:37:18.703Z INFO webdriver: Retrying 3/3
+[0-1] 2026-12-01T07:37:18.703Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-1] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/auto-context-switch.spec.js (1 retries)
+2026-12-01T07:37:18.901Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:37:18.901Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:37:18.902Z INFO @wdio/local-runner: Start worker 0-2 with arg: run e2e/wdio.conf.js
+2026-12-01T07:37:18.955Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:37:18.955Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:37:18.956Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-2] 2026-12-01T07:37:20.170Z INFO @wdio/local-runner: Run worker command: run
+[0-2] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/autostart-toggle.spec.js
+[0-2] 2026-12-01T07:37:50.515Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-2] 2026-12-01T07:37:50.516Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-2] 2026-12-01T07:37:50.517Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-2] 2026-12-01T07:37:50.523Z INFO webdriver: Retrying 1/3
+[0-2] 2026-12-01T07:37:50.523Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-2] 2026-12-01T07:37:51.039Z INFO webdriver: Retrying 2/3
+[0-2] 2026-12-01T07:37:51.039Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-2] 2026-12-01T07:37:52.042Z INFO webdriver: Retrying 3/3
+[0-2] 2026-12-01T07:37:52.042Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-2] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/autostart-toggle.spec.js (1 retries)
+2026-12-01T07:37:52.229Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:37:52.229Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:37:52.230Z INFO @wdio/local-runner: Start worker 0-3 with arg: run e2e/wdio.conf.js
+2026-12-01T07:37:52.305Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:37:52.305Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:37:52.305Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-3] 2026-12-01T07:37:53.528Z INFO @wdio/local-runner: Run worker command: run
+[0-3] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/drag.spec.js
+[0-3] 2026-12-01T07:38:23.758Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-3] 2026-12-01T07:38:23.758Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-3] 2026-12-01T07:38:23.760Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-3] 2026-12-01T07:38:23.766Z INFO webdriver: Retrying 1/3
+[0-3] 2026-12-01T07:38:23.766Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-3] 2026-12-01T07:38:24.269Z INFO webdriver: Retrying 2/3
+[0-3] 2026-12-01T07:38:24.269Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-3] 2026-12-01T07:38:25.279Z INFO webdriver: Retrying 3/3
+[0-3] 2026-12-01T07:38:25.279Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-3] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/drag.spec.js (1 retries)
+2026-12-01T07:38:25.461Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:38:25.462Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:38:25.463Z INFO @wdio/local-runner: Start worker 0-4 with arg: run e2e/wdio.conf.js
+2026-12-01T07:38:25.525Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:38:25.525Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:38:25.525Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-4] 2026-12-01T07:38:26.723Z INFO @wdio/local-runner: Run worker command: run
+[0-4] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/foreground-watcher.spec.js
+[0-4] 2026-12-01T07:38:57.007Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-4] 2026-12-01T07:38:57.007Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-4] 2026-12-01T07:38:57.009Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-4] 2026-12-01T07:38:57.015Z INFO webdriver: Retrying 1/3
+[0-4] 2026-12-01T07:38:57.015Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-4] 2026-12-01T07:38:57.521Z INFO webdriver: Retrying 2/3
+[0-4] 2026-12-01T07:38:57.521Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-4] 2026-12-01T07:38:58.532Z INFO webdriver: Retrying 3/3
+[0-4] 2026-12-01T07:38:58.532Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-4] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/foreground-watcher.spec.js (1 retries)
+2026-12-01T07:38:58.723Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:38:58.723Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:38:58.724Z INFO @wdio/local-runner: Start worker 0-5 with arg: run e2e/wdio.conf.js
+2026-12-01T07:38:58.811Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:38:58.811Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:38:58.811Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-5] 2026-12-01T07:39:00.025Z INFO @wdio/local-runner: Run worker command: run
+[0-5] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/hotkey-register.spec.js
+[0-5] 2026-12-01T07:39:30.276Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-5] 2026-12-01T07:39:30.276Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-5] 2026-12-01T07:39:30.278Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-5] 2026-12-01T07:39:30.284Z INFO webdriver: Retrying 1/3
+[0-5] 2026-12-01T07:39:30.284Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-5] 2026-12-01T07:39:30.786Z INFO webdriver: Retrying 2/3
+[0-5] 2026-12-01T07:39:30.786Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-5] 2026-12-01T07:39:31.787Z INFO webdriver: Retrying 3/3
+[0-5] 2026-12-01T07:39:31.787Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-5] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/hotkey-register.spec.js (1 retries)
+2026-12-01T07:39:31.986Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:39:31.986Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:39:31.987Z INFO @wdio/local-runner: Start worker 0-6 with arg: run e2e/wdio.conf.js
+2026-12-01T07:39:32.043Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:39:32.043Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:39:32.043Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-6] 2026-12-01T07:39:33.248Z INFO @wdio/local-runner: Run worker command: run
+[0-6] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/hotkey-serialize.spec.js
+[0-6] 2026-12-01T07:40:03.475Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-6] 2026-12-01T07:40:03.476Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-6] 2026-12-01T07:40:03.477Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-6] 2026-12-01T07:40:03.483Z INFO webdriver: Retrying 1/3
+[0-6] 2026-12-01T07:40:03.483Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-6] 2026-12-01T07:40:03.985Z INFO webdriver: Retrying 2/3
+[0-6] 2026-12-01T07:40:03.985Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-6] 2026-12-01T07:40:04.988Z INFO webdriver: Retrying 3/3
+[0-6] 2026-12-01T07:40:04.988Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-6] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/hotkey-serialize.spec.js (1 retries)
+2026-12-01T07:40:05.187Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:40:05.188Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:40:05.189Z INFO @wdio/local-runner: Start worker 0-7 with arg: run e2e/wdio.conf.js
+2026-12-01T07:40:05.263Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:40:05.263Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:40:05.263Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-7] 2026-12-01T07:40:06.490Z INFO @wdio/local-runner: Run worker command: run
+[0-7] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/hotkey-trigger-list.spec.js
+[0-7] 2026-12-01T07:40:36.726Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-7] 2026-12-01T07:40:36.726Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-7] 2026-12-01T07:40:36.727Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-7] 2026-12-01T07:40:36.734Z INFO webdriver: Retrying 1/3
+[0-7] 2026-12-01T07:40:36.734Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-7] 2026-12-01T07:40:37.240Z INFO webdriver: Retrying 2/3
+[0-7] 2026-12-01T07:40:37.240Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-7] 2026-12-01T07:40:38.252Z INFO webdriver: Retrying 3/3
+[0-7] 2026-12-01T07:40:38.252Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-7] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/hotkey-trigger-list.spec.js (1 retries)
+2026-12-01T07:40:38.444Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:40:38.444Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:40:38.446Z INFO @wdio/local-runner: Start worker 0-8 with arg: run e2e/wdio.conf.js
+2026-12-01T07:40:38.521Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:40:38.521Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:40:38.522Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-8] 2026-12-01T07:40:39.717Z INFO @wdio/local-runner: Run worker command: run
+[0-8] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/multi-window.spec.js
+[0-8] 2026-12-01T07:41:09.994Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-8] 2026-12-01T07:41:09.994Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-8] 2026-12-01T07:41:09.996Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-8] 2026-12-01T07:41:10.002Z INFO webdriver: Retrying 1/3
+[0-8] 2026-12-01T07:41:10.002Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-8] 2026-12-01T07:41:10.505Z INFO webdriver: Retrying 2/3
+[0-8] 2026-12-01T07:41:10.505Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-8] 2026-12-01T07:41:11.508Z INFO webdriver: Retrying 3/3
+[0-8] 2026-12-01T07:41:11.508Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-8] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/multi-window.spec.js (1 retries)
+2026-12-01T07:41:11.706Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:41:11.706Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:41:11.708Z INFO @wdio/local-runner: Start worker 0-9 with arg: run e2e/wdio.conf.js
+2026-12-01T07:41:11.748Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:41:11.748Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:41:11.748Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-9] 2026-12-01T07:41:12.962Z INFO @wdio/local-runner: Run worker command: run
+[0-9] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/no-stray-window.spec.js
+[0-9] 2026-12-01T07:41:43.251Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-9] 2026-12-01T07:41:43.251Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-9] 2026-12-01T07:41:43.252Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-9] 2026-12-01T07:41:43.259Z INFO webdriver: Retrying 1/3
+[0-9] 2026-12-01T07:41:43.259Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-9] 2026-12-01T07:41:43.770Z INFO webdriver: Retrying 2/3
+[0-9] 2026-12-01T07:41:43.770Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-9] 2026-12-01T07:41:44.772Z INFO webdriver: Retrying 3/3
+[0-9] 2026-12-01T07:41:44.772Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-9] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/no-stray-window.spec.js (1 retries)
+2026-12-01T07:41:44.976Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:41:44.977Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:41:44.978Z INFO @wdio/local-runner: Start worker 0-10 with arg: run e2e/wdio.conf.js
+2026-12-01T07:41:45.035Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:41:45.035Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:41:45.036Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-10] 2026-12-01T07:41:46.282Z INFO @wdio/local-runner: Run worker command: run
+[0-10] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/note-collapse-button.spec.js
+[0-10] 2026-12-01T07:42:16.603Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-10] 2026-12-01T07:42:16.603Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-10] 2026-12-01T07:42:16.604Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-10] 2026-12-01T07:42:16.611Z INFO webdriver: Retrying 1/3
+[0-10] 2026-12-01T07:42:16.611Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-10] 2026-12-01T07:42:17.120Z INFO webdriver: Retrying 2/3
+[0-10] 2026-12-01T07:42:17.120Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-10] 2026-12-01T07:42:18.124Z INFO webdriver: Retrying 3/3
+[0-10] 2026-12-01T07:42:18.124Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-10] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/note-collapse-button.spec.js (1 retries)
+2026-12-01T07:42:18.320Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:42:18.321Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:42:18.322Z INFO @wdio/local-runner: Start worker 0-11 with arg: run e2e/wdio.conf.js
+2026-12-01T07:42:18.373Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:42:18.373Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:42:18.373Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-11] 2026-12-01T07:42:19.572Z INFO @wdio/local-runner: Run worker command: run
+[0-11] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/note-content-persistence.spec.js
+[0-11] 2026-12-01T07:42:49.877Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-11] 2026-12-01T07:42:49.877Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-11] 2026-12-01T07:42:49.879Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-11] 2026-12-01T07:42:49.885Z INFO webdriver: Retrying 1/3
+[0-11] 2026-12-01T07:42:49.885Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-11] 2026-12-01T07:42:50.395Z INFO webdriver: Retrying 2/3
+[0-11] 2026-12-01T07:42:50.395Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-11] 2026-12-01T07:42:51.399Z INFO webdriver: Retrying 3/3
+[0-11] 2026-12-01T07:42:51.399Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-11] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/note-content-persistence.spec.js (1 retries)
+2026-12-01T07:42:51.587Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:42:51.588Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:42:51.589Z INFO @wdio/local-runner: Start worker 0-12 with arg: run e2e/wdio.conf.js
+2026-12-01T07:42:51.665Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:42:51.665Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:42:51.665Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-12] 2026-12-01T07:42:52.919Z INFO @wdio/local-runner: Run worker command: run
+[0-12] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/note-deletion.spec.js
+[0-12] 2026-12-01T07:43:23.169Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-12] 2026-12-01T07:43:23.169Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-12] 2026-12-01T07:43:23.171Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-12] 2026-12-01T07:43:23.177Z INFO webdriver: Retrying 1/3
+[0-12] 2026-12-01T07:43:23.177Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-12] 2026-12-01T07:43:23.679Z INFO webdriver: Retrying 2/3
+[0-12] 2026-12-01T07:43:23.679Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-12] 2026-12-01T07:43:24.688Z INFO webdriver: Retrying 3/3
+[0-12] 2026-12-01T07:43:24.688Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-12] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/note-deletion.spec.js (1 retries)
+2026-12-01T07:43:24.882Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:43:24.882Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:43:24.883Z INFO @wdio/local-runner: Start worker 0-13 with arg: run e2e/wdio.conf.js
+2026-12-01T07:43:24.941Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:43:24.941Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:43:24.941Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-13] 2026-12-01T07:43:26.151Z INFO @wdio/local-runner: Run worker command: run
+[0-13] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/note-geometry.spec.js
+[0-13] 2026-12-01T07:43:56.436Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-13] 2026-12-01T07:43:56.436Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-13] 2026-12-01T07:43:56.438Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-13] 2026-12-01T07:43:56.444Z INFO webdriver: Retrying 1/3
+[0-13] 2026-12-01T07:43:56.444Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-13] 2026-12-01T07:43:56.946Z INFO webdriver: Retrying 2/3
+[0-13] 2026-12-01T07:43:56.947Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-13] 2026-12-01T07:43:57.950Z INFO webdriver: Retrying 3/3
+[0-13] 2026-12-01T07:43:57.950Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-13] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/note-geometry.spec.js (1 retries)
+2026-12-01T07:43:58.145Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:43:58.146Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:43:58.147Z INFO @wdio/local-runner: Start worker 0-14 with arg: run e2e/wdio.conf.js
+2026-12-01T07:43:58.230Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:43:58.230Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:43:58.230Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-14] 2026-12-01T07:43:59.448Z INFO @wdio/local-runner: Run worker command: run
+[0-14] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/passthrough-chrome.spec.js
+[0-14] 2026-12-01T07:44:29.720Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-14] 2026-12-01T07:44:29.720Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-14] 2026-12-01T07:44:29.722Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-14] 2026-12-01T07:44:29.728Z INFO webdriver: Retrying 1/3
+[0-14] 2026-12-01T07:44:29.728Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-14] 2026-12-01T07:44:30.243Z INFO webdriver: Retrying 2/3
+[0-14] 2026-12-01T07:44:30.243Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-14] 2026-12-01T07:44:31.254Z INFO webdriver: Retrying 3/3
+[0-14] 2026-12-01T07:44:31.254Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-14] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/passthrough-chrome.spec.js (1 retries)
+2026-12-01T07:44:31.446Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:44:31.447Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:44:31.448Z INFO @wdio/local-runner: Start worker 0-15 with arg: run e2e/wdio.conf.js
+2026-12-01T07:44:31.519Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:44:31.519Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:44:31.519Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-15] 2026-12-01T07:44:32.729Z INFO @wdio/local-runner: Run worker command: run
+[0-15] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/smoke.spec.js
+[0-15] 2026-12-01T07:45:02.943Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-15] 2026-12-01T07:45:02.943Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-15] 2026-12-01T07:45:02.945Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-15] 2026-12-01T07:45:02.951Z INFO webdriver: Retrying 1/3
+[0-15] 2026-12-01T07:45:02.951Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-15] 2026-12-01T07:45:03.454Z INFO webdriver: Retrying 2/3
+[0-15] 2026-12-01T07:45:03.454Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-15] 2026-12-01T07:45:04.457Z INFO webdriver: Retrying 3/3
+[0-15] 2026-12-01T07:45:04.457Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-15] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/smoke.spec.js (1 retries)
+2026-12-01T07:45:04.652Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:45:04.652Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:45:04.654Z INFO @wdio/local-runner: Start worker 0-16 with arg: run e2e/wdio.conf.js
+2026-12-01T07:45:04.700Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:45:04.701Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:45:04.701Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-16] 2026-12-01T07:45:05.907Z INFO @wdio/local-runner: Run worker command: run
+[0-16] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/system-windows-drag.spec.js
+[0-16] 2026-12-01T07:45:36.172Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-16] 2026-12-01T07:45:36.172Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-16] 2026-12-01T07:45:36.174Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-16] 2026-12-01T07:45:36.180Z INFO webdriver: Retrying 1/3
+[0-16] 2026-12-01T07:45:36.180Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-16] 2026-12-01T07:45:36.682Z INFO webdriver: Retrying 2/3
+[0-16] 2026-12-01T07:45:36.682Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-16] 2026-12-01T07:45:37.685Z INFO webdriver: Retrying 3/3
+[0-16] 2026-12-01T07:45:37.685Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-16] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/system-windows-drag.spec.js (1 retries)
+2026-12-01T07:45:37.884Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+2026-12-01T07:45:37.884Z INFO @wdio/cli:launcher: Run onWorkerStart hook
+2026-12-01T07:45:37.885Z INFO @wdio/local-runner: Start worker 0-17 with arg: run e2e/wdio.conf.js
+2026-12-01T07:45:37.944Z INFO @wdio/xvfb:ProcessFactory: xvfb-run not found, falling back to regular fork
+2026-12-01T07:45:37.944Z INFO @wdio/xvfb:ProcessFactory: ProcessFactory: shouldRun=false, isAvailable=false
+2026-12-01T07:45:37.944Z INFO @wdio/xvfb:ProcessFactory: Creating worker process with regular fork
+[0-17] 2026-12-01T07:45:39.147Z INFO @wdio/local-runner: Run worker command: run
+[0-17] RUNNING in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/tray-setup.spec.js
+[0-17] 2026-12-01T07:46:09.363Z INFO webdriver: Initiate new session using the WebDriver protocol
+[0-17] 2026-12-01T07:46:09.363Z INFO @wdio/utils: Connecting to existing driver at http://127.0.0.1:4444/
+[0-17] 2026-12-01T07:46:09.365Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-17] 2026-12-01T07:46:09.371Z INFO webdriver: Retrying 1/3
+[0-17] 2026-12-01T07:46:09.371Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-17] 2026-12-01T07:46:09.875Z INFO webdriver: Retrying 2/3
+[0-17] 2026-12-01T07:46:09.875Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-17] 2026-12-01T07:46:10.878Z INFO webdriver: Retrying 3/3
+[0-17] 2026-12-01T07:46:10.878Z INFO webdriver: [POST] http://127.0.0.1:4444/session
+[0-17] FAILED in MicrosoftEdge - file:///D:/a/waypoint/waypoint/waypoint/e2e/specs/tray-setup.spec.js (1 retries)
+2026-12-01T07:46:11.081Z INFO @wdio/cli:launcher: Run onWorkerEnd hook
+
+ "spec" Reporter:
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-0] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-0]
+[MicrosoftEdge (unknown) #0-0] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-0] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-0]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-1] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-1]
+[MicrosoftEdge (unknown) #0-1] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-1] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-1]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-2] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-2]
+[MicrosoftEdge (unknown) #0-2] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-2] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-2]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-3] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-3]
+[MicrosoftEdge (unknown) #0-3] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-3] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-3]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-4] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-4]
+[MicrosoftEdge (unknown) #0-4] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-4] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-4]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-5] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-5]
+[MicrosoftEdge (unknown) #0-5] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-5] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-5]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-6] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-6]
+[MicrosoftEdge (unknown) #0-6] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-6] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-6]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-7] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-7]
+[MicrosoftEdge (unknown) #0-7] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-7] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-7]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-8] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-8]
+[MicrosoftEdge (unknown) #0-8] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-8] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-8]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-9] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-9]
+[MicrosoftEdge (unknown) #0-9] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-9] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-9]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-10] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-10]
+[MicrosoftEdge (unknown) #0-10] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-10] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-10]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-11] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-11]
+[MicrosoftEdge (unknown) #0-11] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-11] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-11]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-12] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-12]
+[MicrosoftEdge (unknown) #0-12] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-12] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-12]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-13] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-13]
+[MicrosoftEdge (unknown) #0-13] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-13] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-13]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-14] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-14]
+[MicrosoftEdge (unknown) #0-14] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-14] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-14]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-15] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-15]
+[MicrosoftEdge (unknown) #0-15] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-15] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-15]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-16] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-16]
+[MicrosoftEdge (unknown) #0-16] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-16] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-16]
+------------------------------------------------------------------
+[MicrosoftEdge (unknown) #0-17] Running: MicrosoftEdge on (unknown)
+[MicrosoftEdge (unknown) #0-17]
+[MicrosoftEdge (unknown) #0-17] ✖ Failed to create a session:
+[MicrosoftEdge (unknown) #0-17] Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+It seems like the service failed to start or is rejecting any connections.
+[MicrosoftEdge (unknown) #0-17]
+
+
+Spec Files:	 0 passed, 18 failed, 18 total (100% completed) in 00:09:59  
+
+2026-12-01T07:46:11.083Z INFO @wdio/local-runner: Shutting down spawned worker
+2026-12-01T07:46:11.340Z INFO @wdio/local-runner: Waiting for 0 to shut down gracefully
+2026-12-01T07:46:11.341Z INFO @wdio/local-runner: shutting down
+2026-12-01T07:46:11.341Z INFO @wdio/cli:launcher: Run onComplete hook

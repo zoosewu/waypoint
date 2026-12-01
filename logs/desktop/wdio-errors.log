@@ -1,0 +1,756 @@
+[0-0] [waypoint] startup: waypoint launching
+[0-0] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-z3fvbF\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-z3fvbF\\notes"))
+[0-0] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-z3fvbF\\notes"
+[0-0] [waypoint] setup_tray ok
+[0-0] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-0] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-0] [waypoint] foreground_watcher started; self_pid=6700 self_proc=waypoint.exe
+[0-0] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-0] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-0] [waypoint] open_list_window: building new list webview
+[0-0] [waypoint] foreground wakeup: WinEventHook installed
+[0-0] [waypoint] open_list_window: build OK
+[0-0] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-0] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-0] 2026-12-01T07:36:42.931Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 53375 did not expose the list: ECONNREFUSED
+[0-0]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-0]     at async Promise.all (index 0)
+[0-0]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-0]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-0] 2026-12-01T07:36:43.129Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-0] 2026-12-01T07:36:43.640Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-0] 2026-12-01T07:36:44.652Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-0] 2026-12-01T07:36:44.654Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-0] 2026-12-01T07:36:44.654Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-0]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-0]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-0]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-0]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-0]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-0]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-0]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-0]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-0]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-0] 2026-12-01T07:36:44.718Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-0] It seems like the service failed to start or is rejecting any connections.
+[0-0]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-0]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-0]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-0]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-0]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-0]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-0]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-1] [waypoint] startup: waypoint launching
+[0-1] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-gVWYn6\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-gVWYn6\\notes"))
+[0-1] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-gVWYn6\\notes"
+[0-1] [waypoint] setup_tray ok
+[0-1] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-1] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-1] [waypoint] foreground_watcher started; self_pid=10100 self_proc=waypoint.exe
+[0-1] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-1] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-1] [waypoint] open_list_window: building new list webview
+[0-1] [waypoint] foreground wakeup: WinEventHook installed
+[0-1] [waypoint] open_list_window: build OK
+[0-1] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-1] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-1] 2026-12-01T07:37:16.994Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 53880 did not expose the list: ECONNREFUSED
+[0-1]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-1]     at async Promise.all (index 0)
+[0-1]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-1]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-1] 2026-12-01T07:37:17.178Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-1] 2026-12-01T07:37:17.691Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-1] 2026-12-01T07:37:18.703Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-1] 2026-12-01T07:37:18.705Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-1] 2026-12-01T07:37:18.705Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-1]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-1]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-1]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-1]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-1]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-1]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-1]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-1]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-1]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-1] 2026-12-01T07:37:18.758Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-1] It seems like the service failed to start or is rejecting any connections.
+[0-1]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-1]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-1]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-1]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-1]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-1]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-1]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-2] [waypoint] startup: waypoint launching
+[0-2] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-uUKVJV\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-uUKVJV\\notes"))
+[0-2] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-uUKVJV\\notes"
+[0-2] [waypoint] setup_tray ok
+[0-2] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-2] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-2] [waypoint] foreground_watcher started; self_pid=680 self_proc=waypoint.exe
+[0-2] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-2] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-2] [waypoint] open_list_window: building new list webview
+[0-2] [waypoint] foreground wakeup: WinEventHook installed
+[0-2] [waypoint] open_list_window: build OK
+[0-2] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-2] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-2] 2026-12-01T07:37:50.342Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 57984 did not expose the list: ECONNREFUSED
+[0-2]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-2]     at async Promise.all (index 0)
+[0-2]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-2]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-2] 2026-12-01T07:37:50.523Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-2] 2026-12-01T07:37:51.038Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-2] 2026-12-01T07:37:52.042Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-2] 2026-12-01T07:37:52.044Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-2] 2026-12-01T07:37:52.044Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-2]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-2]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-2]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-2]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-2]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-2]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-2]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-2]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-2]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-2] 2026-12-01T07:37:52.093Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-2] It seems like the service failed to start or is rejecting any connections.
+[0-2]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-2]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-2]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-2]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-2]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-2]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-2]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-3] [waypoint] startup: waypoint launching
+[0-3] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-ajWGck\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-ajWGck\\notes"))
+[0-3] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-ajWGck\\notes"
+[0-3] [waypoint] setup_tray ok
+[0-3] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-3] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-3] [waypoint] foreground_watcher started; self_pid=6456 self_proc=waypoint.exe
+[0-3] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-3] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-3] [waypoint] open_list_window: building new list webview
+[0-3] [waypoint] foreground wakeup: WinEventHook installed
+[0-3] [waypoint] open_list_window: build OK
+[0-3] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-3] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-3] 2026-12-01T07:38:23.570Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 53328 did not expose the list: ECONNREFUSED
+[0-3]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-3]     at async Promise.all (index 0)
+[0-3]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-3]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-3] 2026-12-01T07:38:23.766Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-3] 2026-12-01T07:38:24.269Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-3] 2026-12-01T07:38:25.278Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-3] 2026-12-01T07:38:25.280Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-3] 2026-12-01T07:38:25.280Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-3]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-3]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-3]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-3]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-3]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-3]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-3]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-3]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-3]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-3] 2026-12-01T07:38:25.321Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-3] It seems like the service failed to start or is rejecting any connections.
+[0-3]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-3]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-3]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-3]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-3]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-3]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-3]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-4] [waypoint] startup: waypoint launching
+[0-4] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-ZLhMi4\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-ZLhMi4\\notes"))
+[0-4] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-ZLhMi4\\notes"
+[0-4] [waypoint] setup_tray ok
+[0-4] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-4] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-4] [waypoint] foreground_watcher started; self_pid=3416 self_proc=waypoint.exe
+[0-4] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-4] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-4] [waypoint] open_list_window: building new list webview
+[0-4] [waypoint] foreground wakeup: WinEventHook installed
+[0-4] [waypoint] open_list_window: build OK
+[0-4] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-4] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-4] 2026-12-01T07:38:56.832Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 63075 did not expose the list: ECONNREFUSED
+[0-4]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-4]     at async Promise.all (index 0)
+[0-4]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-4]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-4] 2026-12-01T07:38:57.015Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-4] 2026-12-01T07:38:57.520Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-4] 2026-12-01T07:38:58.532Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-4] 2026-12-01T07:38:58.534Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-4] 2026-12-01T07:38:58.534Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-4]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-4]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-4]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-4]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-4]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-4]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-4]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-4]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-4]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-4] 2026-12-01T07:38:58.585Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-4] It seems like the service failed to start or is rejecting any connections.
+[0-4]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-4]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-4]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-4]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-4]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-4]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-4]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-5] [waypoint] startup: waypoint launching
+[0-5] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-Narm7s\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-Narm7s\\notes"))
+[0-5] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-Narm7s\\notes"
+[0-5] [waypoint] setup_tray ok
+[0-5] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-5] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-5] [waypoint] foreground_watcher started; self_pid=7844 self_proc=waypoint.exe
+[0-5] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-5] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-5] [waypoint] open_list_window: building new list webview
+[0-5] [waypoint] foreground wakeup: WinEventHook installed
+[0-5] [waypoint] open_list_window: build OK
+[0-5] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-5] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-5] 2026-12-01T07:39:30.098Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 64172 did not expose the list: ECONNREFUSED
+[0-5]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-5]     at async Promise.all (index 0)
+[0-5]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-5]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-5] 2026-12-01T07:39:30.284Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-5] 2026-12-01T07:39:30.785Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-5] 2026-12-01T07:39:31.787Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-5] 2026-12-01T07:39:31.789Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-5] 2026-12-01T07:39:31.789Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-5]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-5]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-5]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-5]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-5]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-5]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-5]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-5]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-5]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-5] 2026-12-01T07:39:31.841Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-5] It seems like the service failed to start or is rejecting any connections.
+[0-5]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-5]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-5]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-5]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-5]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-5]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-5]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-6] [waypoint] startup: waypoint launching
+[0-6] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-4oBq0W\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-4oBq0W\\notes"))
+[0-6] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-4oBq0W\\notes"
+[0-6] [waypoint] setup_tray ok
+[0-6] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-6] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-6] [waypoint] foreground_watcher started; self_pid=6328 self_proc=waypoint.exe
+[0-6] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-6] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-6] [waypoint] open_list_window: building new list webview
+[0-6] [waypoint] foreground wakeup: WinEventHook installed
+[0-6] [waypoint] open_list_window: build OK
+[0-6] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-6] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-6] 2026-12-01T07:40:03.298Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 62775 did not expose the list: ECONNREFUSED
+[0-6]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-6]     at async Promise.all (index 0)
+[0-6]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-6]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-6] 2026-12-01T07:40:03.483Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-6] 2026-12-01T07:40:03.984Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-6] 2026-12-01T07:40:04.987Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-6] 2026-12-01T07:40:04.989Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-6] 2026-12-01T07:40:04.990Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-6]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-6]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-6]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-6]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-6]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-6]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-6]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-6]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-6]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-6] 2026-12-01T07:40:05.047Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-6] It seems like the service failed to start or is rejecting any connections.
+[0-6]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-6]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-6]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-6]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-6]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-6]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-6]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-7] [waypoint] startup: waypoint launching
+[0-7] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-JG1Al5\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-JG1Al5\\notes"))
+[0-7] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-JG1Al5\\notes"
+[0-7] [waypoint] setup_tray ok
+[0-7] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-7] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-7] [waypoint] foreground_watcher started; self_pid=7340 self_proc=waypoint.exe
+[0-7] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-7] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-7] [waypoint] open_list_window: building new list webview
+[0-7] [waypoint] foreground wakeup: WinEventHook installed
+[0-7] [waypoint] open_list_window: build OK
+[0-7] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-7] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-7] 2026-12-01T07:40:36.545Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 58912 did not expose the list: ECONNREFUSED
+[0-7]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-7]     at async Promise.all (index 0)
+[0-7]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-7]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-7] 2026-12-01T07:40:36.734Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-7] 2026-12-01T07:40:37.239Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-7] 2026-12-01T07:40:38.252Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-7] 2026-12-01T07:40:38.254Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-7] 2026-12-01T07:40:38.254Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-7]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-7]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-7]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-7]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-7]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-7]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-7]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-7]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-7]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-7] 2026-12-01T07:40:38.308Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-7] It seems like the service failed to start or is rejecting any connections.
+[0-7]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-7]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-7]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-7]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-7]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-7]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-7]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-8] [waypoint] startup: waypoint launching
+[0-8] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-oXz6hv\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-oXz6hv\\notes"))
+[0-8] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-oXz6hv\\notes"
+[0-8] [waypoint] setup_tray ok
+[0-8] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-8] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-8] [waypoint] foreground_watcher started; self_pid=804 self_proc=waypoint.exe
+[0-8] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-8] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-8] [waypoint] open_list_window: building new list webview
+[0-8] [waypoint] foreground wakeup: WinEventHook installed
+[0-8] [waypoint] open_list_window: build OK
+[0-8] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-8] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-8] 2026-12-01T07:41:09.823Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 58604 did not expose the list: ECONNREFUSED
+[0-8]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-8]     at async Promise.all (index 0)
+[0-8]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-8]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-8] 2026-12-01T07:41:10.002Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-8] 2026-12-01T07:41:10.504Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-8] 2026-12-01T07:41:11.507Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-8] 2026-12-01T07:41:11.509Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-8] 2026-12-01T07:41:11.510Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-8]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-8]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-8]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-8]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-8]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-8]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-8]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-8]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-8]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-8] 2026-12-01T07:41:11.562Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-8] It seems like the service failed to start or is rejecting any connections.
+[0-8]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-8]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-8]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-8]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-8]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-8]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-8]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-9] [waypoint] startup: waypoint launching
+[0-9] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-eQc439\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-eQc439\\notes"))
+[0-9] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-eQc439\\notes"
+[0-9] [waypoint] setup_tray ok
+[0-9] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-9] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-9] [waypoint] foreground_watcher started; self_pid=6372 self_proc=waypoint.exe
+[0-9] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-9] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-9] [waypoint] open_list_window: building new list webview
+[0-9] [waypoint] foreground wakeup: WinEventHook installed
+[0-9] [waypoint] open_list_window: build OK
+[0-9] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-9] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-9] 2026-12-01T07:41:43.076Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 57270 did not expose the list: ECONNREFUSED
+[0-9]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-9]     at async Promise.all (index 0)
+[0-9]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-9]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-9] 2026-12-01T07:41:43.258Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-9] 2026-12-01T07:41:43.770Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-9] 2026-12-01T07:41:44.772Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-9] 2026-12-01T07:41:44.774Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-9] 2026-12-01T07:41:44.774Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-9]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-9]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-9]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-9]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-9]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-9]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-9]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-9]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-9]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-9] 2026-12-01T07:41:44.828Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-9] It seems like the service failed to start or is rejecting any connections.
+[0-9]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-9]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-9]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-9]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-9]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-9]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-9]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-10] [waypoint] startup: waypoint launching
+[0-10] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-HWTvud\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-HWTvud\\notes"))
+[0-10] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-HWTvud\\notes"
+[0-10] [waypoint] setup_tray ok
+[0-10] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-10] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-10] [waypoint] foreground_watcher started; self_pid=1048 self_proc=waypoint.exe
+[0-10] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-10] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-10] [waypoint] open_list_window: building new list webview
+[0-10] [waypoint] foreground wakeup: WinEventHook installed
+[0-10] [waypoint] open_list_window: build OK
+[0-10] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-10] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-10] 2026-12-01T07:42:16.431Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 53244 did not expose the list: ECONNREFUSED
+[0-10]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-10]     at async Promise.all (index 0)
+[0-10]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-10]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-10] 2026-12-01T07:42:16.611Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-10] 2026-12-01T07:42:17.120Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-10] 2026-12-01T07:42:18.124Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-10] 2026-12-01T07:42:18.126Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-10] 2026-12-01T07:42:18.126Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-10]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-10]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-10]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-10]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-10]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-10]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-10]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-10]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-10]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-10] 2026-12-01T07:42:18.176Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-10] It seems like the service failed to start or is rejecting any connections.
+[0-10]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-10]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-10]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-10]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-10]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-10]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-10]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-11] [waypoint] startup: waypoint launching
+[0-11] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-QXJlWa\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-QXJlWa\\notes"))
+[0-11] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-QXJlWa\\notes"
+[0-11] [waypoint] setup_tray ok
+[0-11] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-11] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-11] [waypoint] foreground_watcher started; self_pid=7604 self_proc=waypoint.exe
+[0-11] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-11] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-11] [waypoint] open_list_window: building new list webview
+[0-11] [waypoint] foreground wakeup: WinEventHook installed
+[0-11] [waypoint] open_list_window: build OK
+[0-11] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-11] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-11] 2026-12-01T07:42:49.701Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 59313 did not expose the list: ECONNREFUSED
+[0-11]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-11]     at async Promise.all (index 0)
+[0-11]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-11]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-11] 2026-12-01T07:42:49.884Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-11] 2026-12-01T07:42:50.394Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-11] 2026-12-01T07:42:51.399Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-11] 2026-12-01T07:42:51.401Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-11] 2026-12-01T07:42:51.401Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-11]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-11]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-11]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-11]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-11]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-11]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-11]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-11]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-11]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-11] 2026-12-01T07:42:51.453Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-11] It seems like the service failed to start or is rejecting any connections.
+[0-11]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-11]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-11]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-11]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-11]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-11]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-11]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-12] [waypoint] startup: waypoint launching
+[0-12] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-hGLwOw\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-hGLwOw\\notes"))
+[0-12] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-hGLwOw\\notes"
+[0-12] [waypoint] setup_tray ok
+[0-12] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-12] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-12] [waypoint] foreground_watcher started; self_pid=6348 self_proc=waypoint.exe
+[0-12] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-12] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-12] [waypoint] open_list_window: building new list webview
+[0-12] [waypoint] foreground wakeup: WinEventHook installed
+[0-12] [waypoint] open_list_window: build OK
+[0-12] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-12] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-12] 2026-12-01T07:43:22.995Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 49185 did not expose the list: ECONNREFUSED
+[0-12]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-12]     at async Promise.all (index 0)
+[0-12]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-12]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-12] 2026-12-01T07:43:23.177Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-12] 2026-12-01T07:43:23.679Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-12] 2026-12-01T07:43:24.687Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-12] 2026-12-01T07:43:24.689Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-12] 2026-12-01T07:43:24.689Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-12]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-12]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-12]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-12]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-12]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-12]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-12]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-12]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-12]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-12] 2026-12-01T07:43:24.742Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-12] It seems like the service failed to start or is rejecting any connections.
+[0-12]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-12]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-12]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-12]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-12]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-12]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-12]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-13] [waypoint] startup: waypoint launching
+[0-13] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-EWCmL0\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-EWCmL0\\notes"))
+[0-13] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-EWCmL0\\notes"
+[0-13] [waypoint] setup_tray ok
+[0-13] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-13] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-13] [waypoint] foreground_watcher started; self_pid=6636 self_proc=waypoint.exe
+[0-13] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-13] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-13] [waypoint] open_list_window: building new list webview
+[0-13] [waypoint] foreground wakeup: WinEventHook installed
+[0-13] [waypoint] open_list_window: build OK
+[0-13] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-13] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-13] 2026-12-01T07:43:56.264Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 59268 did not expose the list: ECONNREFUSED
+[0-13]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-13]     at async Promise.all (index 0)
+[0-13]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-13]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-13] 2026-12-01T07:43:56.444Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-13] 2026-12-01T07:43:56.946Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-13] 2026-12-01T07:43:57.950Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-13] 2026-12-01T07:43:57.952Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-13] 2026-12-01T07:43:57.952Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-13]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-13]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-13]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-13]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-13]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-13]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-13]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-13]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-13]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-13] 2026-12-01T07:43:58.003Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-13] It seems like the service failed to start or is rejecting any connections.
+[0-13]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-13]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-13]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-13]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-13]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-13]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-13]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-14] [waypoint] startup: waypoint launching
+[0-14] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-UXK9MN\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-UXK9MN\\notes"))
+[0-14] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-UXK9MN\\notes"
+[0-14] [waypoint] setup_tray ok
+[0-14] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-14] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-14] [waypoint] foreground_watcher started; self_pid=5624 self_proc=waypoint.exe
+[0-14] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-14] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-14] [waypoint] open_list_window: building new list webview
+[0-14] [waypoint] foreground wakeup: WinEventHook installed
+[0-14] [waypoint] open_list_window: build OK
+[0-14] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-14] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-14] 2026-12-01T07:44:29.545Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 54326 did not expose the list: ECONNREFUSED
+[0-14]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-14]     at async Promise.all (index 0)
+[0-14]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-14]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-14] 2026-12-01T07:44:29.728Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-14] 2026-12-01T07:44:30.243Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-14] 2026-12-01T07:44:31.254Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-14] 2026-12-01T07:44:31.256Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-14] 2026-12-01T07:44:31.257Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-14]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-14]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-14]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-14]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-14]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-14]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-14]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-14]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-14]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-14] 2026-12-01T07:44:31.308Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-14] It seems like the service failed to start or is rejecting any connections.
+[0-14]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-14]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-14]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-14]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-14]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-14]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-14]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-15] [waypoint] startup: waypoint launching
+[0-15] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-KDJt6z\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-KDJt6z\\notes"))
+[0-15] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-KDJt6z\\notes"
+[0-15] [waypoint] setup_tray ok
+[0-15] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-15] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-15] [waypoint] foreground_watcher started; self_pid=8476 self_proc=waypoint.exe
+[0-15] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-15] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-15] [waypoint] open_list_window: building new list webview
+[0-15] [waypoint] foreground wakeup: WinEventHook installed
+[0-15] [waypoint] open_list_window: build OK
+[0-15] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-15] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-15] 2026-12-01T07:45:02.768Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 64857 did not expose the list: ECONNREFUSED
+[0-15]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-15]     at async Promise.all (index 0)
+[0-15]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-15]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-15] 2026-12-01T07:45:02.951Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-15] 2026-12-01T07:45:03.453Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-15] 2026-12-01T07:45:04.457Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-15] 2026-12-01T07:45:04.459Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-15] 2026-12-01T07:45:04.459Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-15]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-15]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-15]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-15]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-15]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-15]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-15]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-15]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-15]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-15] 2026-12-01T07:45:04.513Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-15] It seems like the service failed to start or is rejecting any connections.
+[0-15]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-15]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-15]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-15]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-15]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-15]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-15]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-16] [waypoint] startup: waypoint launching
+[0-16] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-qIKQcO\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-qIKQcO\\notes"))
+[0-16] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-qIKQcO\\notes"
+[0-16] [waypoint] setup_tray ok
+[0-16] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-16] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-16] [waypoint] foreground_watcher started; self_pid=4908 self_proc=waypoint.exe
+[0-16] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-16] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-16] [waypoint] open_list_window: building new list webview
+[0-16] [waypoint] foreground wakeup: WinEventHook installed
+[0-16] [waypoint] open_list_window: build OK
+[0-16] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-16] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-16] 2026-12-01T07:45:35.998Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 64648 did not expose the list: ECONNREFUSED
+[0-16]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-16]     at async Promise.all (index 0)
+[0-16]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-16]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-16] 2026-12-01T07:45:36.179Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-16] 2026-12-01T07:45:36.681Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-16] 2026-12-01T07:45:37.685Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-16] 2026-12-01T07:45:37.687Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-16] 2026-12-01T07:45:37.687Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-16]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-16]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-16]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-16]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-16]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-16]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-16]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-16]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-16]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-16] 2026-12-01T07:45:37.739Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-16] It seems like the service failed to start or is rejecting any connections.
+[0-16]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-16]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-16]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-16]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-16]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-16]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-16]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-17] [waypoint] startup: waypoint launching
+[0-17] [waypoint] data_dir="C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-kXEm4b\\notes" (HOME=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e"), WAYPOINT_DATA_DIR=Some("C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-kXEm4b\\notes"))
+[0-17] [waypoint] data_dir ensure ok: "C:\\Users\\Public\\waypoint-d8071e17-6420-4d95-92e4-4b698082545e\\waypoint-wdio-kXEm4b\\notes"
+[0-17] [waypoint] setup_tray ok
+[0-17] [waypoint] register_hotkey ok: Ctrl+Shift+Space
+[0-17] [waypoint] register_passthrough_hotkey ok: Ctrl+Shift+Q
+[0-17] [waypoint] foreground_watcher started; self_pid=6460 self_proc=waypoint.exe
+[0-17] [waypoint] WAYPOINT_E2E set: auto-opening list window
+[0-17] [waypoint] foreground_watcher run loop started; self_proc=waypoint.exe
+[0-17] [waypoint] open_list_window: building new list webview
+[0-17] [waypoint] foreground wakeup: WinEventHook installed
+[0-17] [waypoint] open_list_window: build OK
+[0-17] [waypoint] webview page-load: label=list event=Started url=http://tauri.localhost/#view=list
+[0-17] [waypoint] webview page-load: label=list event=Finished url=http://tauri.localhost/#view=list
+[0-17] 2026-12-01T07:46:09.185Z ERROR @wdio/utils:shim: Error: Waypoint CDP on port 52305 did not expose the list: ECONNREFUSED
+[0-17]     at Object.beforeSession (file:///D:/a/waypoint/waypoint/waypoint/e2e/wdio.conf.js:92:25)
+[0-17]     at async Promise.all (index 0)
+[0-17]     at async executeHooksWithArgs (D:\a\waypoint\waypoint\waypoint\node_modules\@wdio\utils\build\index.js:965:18)
+[0-17]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:695:5)
+[0-17] 2026-12-01T07:46:09.371Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-17] 2026-12-01T07:46:09.875Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-17] 2026-12-01T07:46:10.877Z WARN webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-17] 2026-12-01T07:46:10.879Z ERROR webdriver: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-17] 2026-12-01T07:46:10.880Z ERROR webdriver: Error: WebDriverError: Request failed with error code ECONNREFUSED when running "http://127.0.0.1:4444/session" with method "POST"
+[0-17]     at FetchRequest._libRequest (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1947:13)
+[0-17]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-17]     at async FetchRequest._request (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1973:20)
+[0-17]     at async startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1110:16)
+[0-17]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-17]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-17]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-17]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-17]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
+[0-17] 2026-12-01T07:46:10.934Z ERROR @wdio/runner: Error: Unable to connect to "http://127.0.0.1:4444/", make sure browser driver is running on that address.
+[0-17] It seems like the service failed to start or is rejecting any connections.
+[0-17]     at startWebDriverSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1114:11)
+[0-17]     at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+[0-17]     at async _WebDriver.newSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/webdriver/build/node.js:1532:41)
+[0-17]     at async remote (D:\a\waypoint\waypoint\waypoint\node_modules\webdriverio\build\node.js:9848:20)
+[0-17]     at async Runner._startSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:828:23)
+[0-17]     at async Runner._initSession (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:802:22)
+[0-17]     at async Runner.run (file:///D:/a/waypoint/waypoint/waypoint/node_modules/@wdio/runner/build/index.js:704:16)
