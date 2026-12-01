@@ -1,0 +1,36 @@
+**********************
+PowerShell transcript start
+Start time: 20261201061806
+Username: runnervmop6rv\runneradmin
+RunAs User: runnervmop6rv\runneradmin
+Configuration Name: 
+Machine: runnervmop6rv (Microsoft Windows NT 10.0.26100.0)
+Host Application: C:\Program Files\PowerShell\7\pwsh.dll -command . 'D:\a\_temp\6202f05d-a44e-44be-b333-d428278970d9.ps1'
+Process ID: 4632
+PSVersion: 7.6.10
+PSEdition: Core
+GitCommitId: 7.6.10
+OS: Microsoft Windows 10.0.26100
+Platform: Win32NT
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1, 6.0, 7.0
+PSRemotingProtocolVersion: 2.4
+SerializationVersion: 1.1.0.1
+WSManStackVersion: 3.0
+**********************
+Transcript started, output file is logs\05-msedgedriver-setup.log
+WebView2 runtime version: 157.0.4341.60 (major=157)
+(reference) Edge browser version: 158.0.4370.33
+PS>TerminatingError(Invoke-WebRequest): "No such host is known."
+LATEST_RELEASE query failed on https://msedgedriver.azureedge.net : No such host is known.
+LATEST_RELEASE_157_WINDOWS from https://msedgedriver.microsoft.com => 157.0.4341.60
+Trying https://msedgedriver.azureedge.net/157.0.4341.60/edgedriver_win64.zip
+PS>TerminatingError(Invoke-WebRequest): "No such host is known."
+  failed: No such host is known.
+Trying https://msedgedriver.microsoft.com/157.0.4341.60/edgedriver_win64.zip
+msedgedriver at C:\Users\runneradmin\AppData\Local\Temp\edgedriver\msedgedriver.exe
+Downloaded driver: Microsoft Edge WebDriver 157.0.4341.60 (fbcb2989a6c61b72a4919fe1028e58e70131cd46)
+Edge browser was: 157.0.4341.60
+**********************
+PowerShell transcript end
+End time: 20261201061807
+**********************
