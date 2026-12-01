@@ -1,7 +1,10 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { config as configApi, passthrough, windows as windowsApi } from "../lib/api";
-  import { emit } from "@tauri-apps/api/event";
+  let about = false;
+  import ReleasePanel from "./ReleasePanel.svelte";
+  import { onMount, onDestroy } from "svelte";
+  import { config as configApi, windows as windowsApi } from "../lib/api";
+  import { createAsyncOperations } from "../lib/asyncOperations";
+  import { errorMessage } from "../lib/errors";
   import DraggableTitlebar from "./DraggableTitlebar.svelte";
   import { findConflict } from "../lib/hotkeyConflicts";
 
@@ -9,8 +12,16 @@
   let hotkeyInput = "";
   let autostartEnabled = false;
   let autostartSupported = false;
-  let saving = false;
-  let message = "";
+  type Operation = "config-load" | "autostart-load" | "hotkey" | "passthrough" | "autostart" | "taskbar" | "transparent" | "restart";
+  let pending: ReadonlySet<Operation> = new Set();
+  const operations = createAsyncOperations<Operation>(value => { pending = value; });
+  let errors: Partial<Record<Operation, string>> = {};
+  let notices: Partial<Record<Operation, string>> = {};
+  let loaded = false;
+  let autostartLoaded = false;
+  $: blocked = !loaded || pending.has("restart");
+  function clearFeedback(key: Operation) { errors = { ...errors, [key]: "" }; notices = { ...notices, [key]: "" }; }
+  function failure(key: Operation, error: unknown, prefix = "設定失敗") { errors = { ...errors, [key]: `${prefix}：${errorMessage(error)}` }; }
   let capturing = false;
 
   // 穿透快捷鍵
@@ -53,6 +64,9 @@
   }
 
   function startCapture() {
+    if (blocked || pending.has("hotkey")) return;
+    if (capturingPassthrough) passthroughHotkeyInput = passthroughHotkey;
+    capturingPassthrough = false;
     capturing = true;
     hotkeyInput = "按下快捷鍵…";
   }
@@ -73,53 +87,66 @@
     }
   }
 
-  onMount(async () => {
-    const [cfg, supported, autostart] = await Promise.all([
-      configApi.get(),
-      configApi.isAutostartSupported(),
-      configApi.getAutostart(),
-    ]);
-    hotkey = cfg.hotkey;
-    hotkeyInput = cfg.hotkey;
-    autostartSupported = supported;
-    autostartEnabled = autostart;
-    passthroughHotkey = cfg.passthroughHotkey ?? "";
-    passthroughHotkeyInput = passthroughHotkey;
-    showInTaskbar = cfg.showInTaskbar ?? true;
-    passthroughHotkeyRegistered = cfg.passthroughHotkeyRegistered ?? true;
-    transparentIncludesText = cfg.transparentIncludesText ?? true;
-  });
-
-  async function saveHotkey() {
-    if (!hotkeyInput.trim()) return;
-    saving = true;
-    try {
-      await configApi.setHotkey(hotkeyInput.trim());
-      hotkey = hotkeyInput.trim();
-      message = "快捷鍵已儲存，需重新啟動才會生效";
-      saving = false;
-      // 直接詢問是否重啟；確認 → 後端會 snapshot 開啟的筆記視窗後重啟 binary，
-      // 啟動時自動還原。
-      const yes = confirm("快捷鍵需重新啟動才能生效，現在重新啟動 Waypoint？\n（目前開啟的筆記視窗將在重啟後自動還原）");
-      if (yes) {
-        await windowsApi.restartApp();
-      }
-    } catch (e) {
-      message = `儲存失敗：${e}`;
-      saving = false;
-    }
+  function loadConfig() {
+    clearFeedback("config-load");
+    return operations.run("config-load", configApi.get, cfg => {
+      hotkey = hotkeyInput = cfg.hotkey;
+      passthroughHotkey = passthroughHotkeyInput = cfg.passthroughHotkey ?? "";
+      showInTaskbar = cfg.showInTaskbar ?? true;
+      passthroughHotkeyRegistered = cfg.passthroughHotkeyRegistered ?? true;
+      transparentIncludesText = cfg.transparentIncludesText ?? true;
+      loaded = true;
+    }, error => failure("config-load", error, "無法載入設定"));
   }
 
-  async function toggleAutostart() {
-    try {
-      await configApi.setAutostart(!autostartEnabled);
-      autostartEnabled = !autostartEnabled;
-    } catch (e) {
-      message = `設定失敗：${e}`;
-    }
+  function loadAutostart() {
+    clearFeedback("autostart-load");
+    return operations.run("autostart-load", async () => {
+      const supported = await configApi.isAutostartSupported();
+      const enabled = supported && operations.active() ? await configApi.getAutostart() : false;
+      return { supported, enabled };
+    }, ({ supported, enabled }) => {
+      autostartSupported = supported; autostartEnabled = enabled; autostartLoaded = true;
+    }, error => failure("autostart-load", error, "無法載入開機啟動設定"));
+  }
+
+  onMount(() => { void loadConfig(); void loadAutostart(); });
+  onDestroy(() => operations.dispose());
+
+  function restart() {
+    if (pending.has("restart")) return;
+    clearFeedback("restart");
+    return operations.run("restart", async () => {
+      await operations.waitForOthers("restart", ["config-load", "autostart-load"]);
+      if (operations.active()) await windowsApi.restartApp();
+    }, () => {}, error => failure("restart", error, "設定已儲存，但重新啟動失敗"));
+  }
+
+  function saveHotkey() {
+    const requested = hotkeyInput.trim();
+    if (blocked || pending.has("hotkey") || capturing || !requested || requested === hotkey) return;
+    clearFeedback("hotkey"); clearFeedback("restart");
+    return operations.run("hotkey", () => configApi.setHotkey(requested), () => {
+      hotkey = hotkeyInput = requested;
+      notices = { ...notices, hotkey: "快捷鍵已儲存，需重新啟動才會生效" };
+      if (confirm("快捷鍵需重新啟動才能生效，現在重新啟動 Waypoint？\n（目前開啟的筆記視窗將在重啟後自動還原）")) {
+        void restart();
+      }
+    }, error => failure("hotkey", error, "儲存失敗"));
+  }
+
+  function toggleAutostart(event: Event) {
+    if (!autostartLoaded || pending.has("autostart") || pending.has("restart")) return;
+    const previous = autostartEnabled;
+    const requested = (event.target as HTMLInputElement).checked;
+    autostartEnabled = requested; clearFeedback("autostart");
+    return operations.run("autostart", () => configApi.setAutostart(requested), () => {}, error => { autostartEnabled = previous; failure("autostart", error); });
   }
 
   function startCapturePassthrough() {
+    if (blocked || pending.has("passthrough")) return;
+    if (capturing) hotkeyInput = hotkey;
+    capturing = false;
     capturingPassthrough = true;
     passthroughHotkeyInput = "按下快捷鍵…";
   }
@@ -140,38 +167,31 @@
     }
   }
 
-  async function toggleShowInTaskbar() {
-    try {
-      await configApi.setShowInTaskbar(!showInTaskbar);
-      showInTaskbar = !showInTaskbar;
-      await emit("waypoint://show-in-taskbar-changed", {});
-    } catch (e) {
-      message = `設定失敗：${e}`;
-    }
+  function toggleShowInTaskbar(event: Event) {
+    if (blocked || pending.has("taskbar")) return;
+    const previous = showInTaskbar;
+    const requested = (event.target as HTMLInputElement).checked;
+    showInTaskbar = requested; clearFeedback("taskbar");
+    return operations.run("taskbar", () => configApi.setShowInTaskbar(requested), () => {}, error => { showInTaskbar = previous; failure("taskbar", error); });
   }
 
-  async function toggleTransparentText(e: Event) {
-    transparentIncludesText = (e.target as HTMLInputElement).checked;
-    try {
-      await configApi.setTransparentIncludesText(transparentIncludesText);
-      await emit("waypoint://config-changed");
-    } catch (err) {
-      message = `設定失敗：${err}`;
-    }
+  function toggleTransparentText(event: Event) {
+    if (blocked || pending.has("transparent")) return;
+    const previous = transparentIncludesText;
+    const requested = (event.target as HTMLInputElement).checked;
+    transparentIncludesText = requested; clearFeedback("transparent");
+    return operations.run("transparent", () => configApi.setTransparentIncludesText(requested), () => {}, error => { transparentIncludesText = previous; failure("transparent", error); });
   }
 
-  async function savePassthroughHotkey() {
-    if (!passthroughHotkeyInput.trim()) return;
-    saving = true;
-    try {
-      await configApi.setPassthroughHotkey(passthroughHotkeyInput.trim());
-      passthroughHotkey = passthroughHotkeyInput.trim();
-      message = "穿透快捷鍵已儲存，重新啟動後生效";
-    } catch (e) {
-      message = `儲存失敗：${e}`;
-    } finally {
-      saving = false;
-    }
+  function savePassthroughHotkey() {
+    const requested = passthroughHotkeyInput.trim();
+    if (blocked || pending.has("passthrough") || capturingPassthrough || !requested || requested === passthroughHotkey) return;
+    clearFeedback("passthrough");
+    return operations.run("passthrough", () => configApi.setPassthroughHotkey(requested), () => {
+      passthroughHotkey = passthroughHotkeyInput = requested;
+      passthroughHotkeyRegistered = true;
+      notices = { ...notices, passthrough: "穿透快捷鍵已儲存並立即生效" };
+    }, error => failure("passthrough", error, "儲存失敗"));
   }
 </script>
 
@@ -181,7 +201,20 @@
     <button class="close-btn" on:click={() => windowsApi.closeWindow("settings").catch(() => {})}>✕</button>
   </DraggableTitlebar>
 
+  <div class="settings-layout">
+  <nav class="pages" aria-label="設定頁面">
+    <button aria-pressed={!about} on:click={() => about = false}>一般</button>
+    <button aria-pressed={about} on:click={() => about = true}>關於</button>
+  </nav>
   <div class="content">
+    {#if about}<ReleasePanel about />{:else}
+    {#if !loaded && !errors["config-load"]}<p role="status">載入設定中…</p>{/if}
+    {#if errors["config-load"]}
+      <div role="alert">{errors["config-load"]} <button disabled={pending.has("config-load")} on:click={loadConfig}>重新載入設定</button></div>
+    {/if}
+    {#if errors["autostart-load"]}
+      <div role="alert">{errors["autostart-load"]} <button disabled={pending.has("autostart-load") || pending.has("restart")} on:click={loadAutostart}>重試開機啟動設定</button></div>
+    {/if}
     <section>
       <h2>全域快捷鍵</h2>
       <p class="desc">按下快捷鍵開啟／收起 Waypoint 列表</p>
@@ -190,20 +223,28 @@
           type="button"
           class="hotkey-capture"
           class:capturing
+          disabled={blocked || pending.has("hotkey")}
           on:click={startCapture}
           on:keydown={handleCapture}
           title="點擊後按下要設定的快捷鍵"
         >
           {hotkeyInput || "點擊後按下快捷鍵"}
         </button>
-        <button on:click={saveHotkey} disabled={saving || hotkeyInput === hotkey || capturing}>
-          {saving ? "儲存中…" : "套用"}
+        <button on:click={saveHotkey} disabled={blocked || pending.has("hotkey") || !hotkeyInput.trim() || hotkeyInput === hotkey || capturing}>
+          {pending.has("hotkey") ? "儲存中…" : "套用"}
         </button>
       </div>
       <p class="hint">點擊左側框後按下鍵盤組合鍵（Esc 取消）；範例：Ctrl+Shift+Space、Alt+F1</p>
       {#if hotkeyConflict}
         <p class="conflict">⚠ 與 {hotkeyConflict.app} 衝突（{hotkeyConflict.description}），可能無法註冊</p>
       {/if}
+      {#if errors.hotkey}<p class="message" role="alert">{errors.hotkey}</p>{/if}
+      {#if notices.hotkey}
+        <p class="message" role="status">{notices.hotkey}</p>
+        <button disabled={pending.has("restart") || pending.has("hotkey")} on:click={restart}>重新啟動</button>
+      {/if}
+      {#if errors.restart}<p class="message" role="alert">{errors.restart}</p>{/if}
+      {#if pending.has("restart")}<p role="status">正在等待設定完成並重新啟動…</p>{/if}
     </section>
 
     {#if autostartSupported}
@@ -214,6 +255,7 @@
           <label class="toggle">
             <input
               type="checkbox"
+              disabled={!autostartLoaded || pending.has("autostart") || pending.has("restart")}
               checked={autostartEnabled}
               on:change={toggleAutostart}
             />
@@ -222,6 +264,7 @@
             </span>
           </label>
         </div>
+        {#if errors.autostart}<p class="message" role="alert">{errors.autostart}</p>{/if}
       </section>
     {/if}
 
@@ -233,14 +276,15 @@
           type="button"
           class="hotkey-capture"
           class:capturing={capturingPassthrough}
+          disabled={blocked || pending.has("passthrough")}
           on:click={startCapturePassthrough}
           on:keydown={handleCapturePassthrough}
           title="點擊後按下要設定的快捷鍵"
         >
           {passthroughHotkeyInput || "點擊後按下快捷鍵"}
         </button>
-        <button on:click={savePassthroughHotkey} disabled={saving || passthroughHotkeyInput === passthroughHotkey || capturingPassthrough}>
-          {saving ? "儲存中…" : "套用"}
+        <button on:click={savePassthroughHotkey} disabled={blocked || pending.has("passthrough") || !passthroughHotkeyInput.trim() || passthroughHotkeyInput === passthroughHotkey || capturingPassthrough}>
+          {pending.has("passthrough") ? "儲存中…" : "套用"}
         </button>
       </div>
       <p class="hint">點擊左側框後按下鍵盤組合鍵（Esc 取消）；預設：Ctrl+Shift+Q</p>
@@ -248,8 +292,10 @@
         <p class="conflict">⚠ 與 {passthroughConflict.app} 衝突（{passthroughConflict.description}），可能無法註冊</p>
       {/if}
       {#if !passthroughHotkeyRegistered}
-        <p class="conflict">⚠ 目前的穿透快捷鍵註冊失敗（被其他軟體佔用），請改用其他組合並重新啟動</p>
+        <p class="conflict">⚠ 目前的穿透快捷鍵註冊失敗（被其他軟體佔用），請改用其他組合後套用</p>
       {/if}
+      {#if errors.passthrough}<p class="message" role="alert">{errors.passthrough}</p>{/if}
+      {#if notices.passthrough}<p class="message" role="status">{notices.passthrough}</p>{/if}
     </section>
 
     <section>
@@ -260,6 +306,7 @@
           <input
             type="checkbox"
             checked={showInTaskbar}
+            disabled={blocked || pending.has("taskbar")}
             on:change={toggleShowInTaskbar}
           />
           <span class="toggle-label">
@@ -267,6 +314,7 @@
           </span>
         </label>
       </div>
+      {#if errors.taskbar}<p class="message" role="alert">{errors.taskbar}</p>{/if}
     </section>
 
     <section>
@@ -277,7 +325,8 @@
           <input
             type="checkbox"
             data-testid="transparent-includes-text"
-            bind:checked={transparentIncludesText}
+            checked={transparentIncludesText}
+            disabled={blocked || pending.has("transparent")}
             on:change={toggleTransparentText}
           />
           <span class="toggle-label">
@@ -285,15 +334,18 @@
           </span>
         </label>
       </div>
+      {#if errors.transparent}<p class="message" role="alert">{errors.transparent}</p>{/if}
     </section>
 
-    {#if message}
-      <p class="message">{message}</p>
     {/if}
+  </div>
   </div>
 </div>
 
 <style>
+  .settings-layout { display: flex; min-height: 0; flex: 1; }
+  .pages { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-right: 1px solid var(--border); }
+  .pages [aria-pressed="true"] { color: var(--text-link); background: var(--bg-selected); }
   .settings-window {
     display: flex;
     flex-direction: column;

@@ -2,36 +2,51 @@
   import { onMount, onDestroy, createEventDispatcher } from "svelte";
   import { Editor } from "@tiptap/core";
   import StarterKit from "@tiptap/starter-kit";
-  import Underline from "@tiptap/extension-underline";
   import { TaskList } from "@tiptap/extension-task-list";
   import { TaskItem } from "@tiptap/extension-task-item";
   import { Markdown } from "@tiptap/markdown";
   import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
   import { common, createLowlight } from "lowlight";
+  import { deferredHighlighter } from "../../lib/deferredHighlighter";
   import { Table, TableRow, TableHeader, TableCell } from "@tiptap/extension-table";
   import Placeholder from "@tiptap/extension-placeholder";
 
   export let content: string = "";
   export let fontSize: number = 14;
+  export let editable = true;
 
   const dispatch = createEventDispatcher<{
-    update: { markdown: string };
+    update: void;
     selection: { from: number; to: number };
   }>();
 
   let element: HTMLElement;
   let editor: Editor;
+  let initializing = true;
+  let cachedDocument: Editor["state"]["doc"];
+  let cachedMarkdown: string;
 
   export function getEditor() { return editor; }
 
-  const lowlight = createLowlight(common);
+  export function getBodyMarkdown() {
+    if (!editor) return content;
+    if (editor.state.doc !== cachedDocument) {
+      cachedMarkdown = editor.getMarkdown();
+      cachedDocument = editor.state.doc;
+    }
+    return cachedMarkdown;
+  }
+
+  const lowlight = deferredHighlighter(() => createLowlight(common));
 
   onMount(() => {
     editor = new Editor({
       element,
+      editable,
+      content,
+      contentType: "markdown",
       extensions: [
         StarterKit.configure({ codeBlock: false }),
-        Underline,
         TaskList,
         TaskItem.configure({ nested: true }),
         CodeBlockLowlight.configure({ lowlight }),
@@ -49,29 +64,24 @@
           style: `font-size: ${fontSize}px`,
         },
       },
-      onUpdate({ editor }) {
-        // tiptap v3：API 從 storage.markdown.getMarkdown 改為 editor.getMarkdown()
-        const markdown = (editor as any).getMarkdown?.() ?? "";
-        dispatch("update", { markdown });
+      onUpdate() {
+        if (initializing) return;
+        dispatch("update");
       },
       onSelectionUpdate({ editor }) {
+        if (initializing) return;
         const sel = editor.state.selection;
         dispatch("selection", { from: sel.from, to: sel.to });
       },
     });
 
-    if (content) {
-      // 從硬碟讀回的 content 是 markdown 字串（getMarkdown() 寫入），
-      // 不指定 contentType 會被當 HTML 顯示原貌（# Hello 不變 H1），
-      // 必須帶 { contentType: 'markdown' } 讓 @tiptap/markdown 解析。
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      editor.commands.setContent(content, { contentType: "markdown" } as any);
-    }
-
     // 暴露 editor 給 e2e 測試使用（瀏覽器 WebDriver 對 contenteditable 的鍵盤模擬不可靠，
     // 改由測試直接呼叫 editor.commands.insertContent / setContent）。
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).__waypointTiptapEditor = editor;
+    cachedDocument = editor.state.doc;
+    cachedMarkdown = content;
+    initializing = false;
   });
 
   onDestroy(() => {
@@ -86,9 +96,10 @@
   $: if (editor && editor.view?.dom) {
     (editor.view.dom as HTMLElement).style.fontSize = `${fontSize}px`;
   }
+  $: if (editor && editor.isEditable !== editable) editor.setEditable(editable, false);
 </script>
 
-<div class="editor-wrap" bind:this={element} />
+<div class="editor-wrap" bind:this={element}></div>
 
 <style>
   .editor-wrap {

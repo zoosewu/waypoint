@@ -14,13 +14,20 @@ export interface NoteSettings {
   passthrough: boolean;
 }
 
-export interface Note {
+export interface NoteSummary {
   id: string;
   contextId: string | null;
   title: string;
+}
+
+export interface Note extends NoteSummary {
   content: string;
   settings: NoteSettings;
 }
+
+export type NoteSettingsPatch = Partial<Pick<NoteSettings, "fontSize" | "opacity" | "passthrough">> & {
+  windowBounds?: WindowBounds;
+};
 
 export interface Session {
   openContextNotes: string[];

@@ -1,21 +1,21 @@
 <script lang="ts">
-  import type { Note } from "../../lib/types";
+  import ConfirmDialog from "../ConfirmDialog.svelte";
+  import type { NoteSummary } from "../../lib/types";
   import { windows, notes as notesApi, context as contextApi } from "../../lib/api";
-  import { emit } from "@tauri-apps/api/event";
   import { createEventDispatcher } from "svelte";
+  import { errorMessage } from "../../lib/errors";
+  import { closeOnOutsideClick } from "../../lib/closeOnOutsideClick";
 
-  export let note: Note;
+  export let note: NoteSummary;
   // 保留 prop 相容性，不產生反藍
   export let isOpen: boolean = false;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   void isOpen;
 
   const dispatch = createEventDispatcher<{
-    opened: { noteId: string; isGlobal: boolean };
+    opened: { noteId: string; contextId: string | null };
     changed: void;
-    dragstart: { noteId: string };
-    dragover: { noteId: string };
-    drop: { noteId: string };
+    drop: { sourceId: string; targetId: string };
   }>();
 
   let menuVisible = false;
@@ -26,61 +26,93 @@
   let renameValue = "";
   let availableContexts: string[] = [];
   let deleteDialogOpen = false;
+  let operationError = "";
+  let busy = false;
+
+  async function perform(label: string, operation: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    operationError = "";
+    try { await operation(); }
+    catch (error) {
+      operationError = `${label}失敗：${errorMessage(error)}`;
+      closeMenu();
+      deleteDialogOpen = false;
+    }
+    finally { busy = false; }
+  }
 
   async function handleClick() {
     if (renaming) return;
-    await windows.openNote(note.id, note.contextId);
-    dispatch("opened", { noteId: note.id, isGlobal: note.contextId === null });
+    await perform("開啟", async () => {
+      const { id, contextId } = note;
+      await windows.openNote(id, contextId);
+      dispatch("opened", { noteId: id, contextId });
+    });
   }
 
-  async function openMenu(e: MouseEvent) {
+  function openMenu(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
+    if (busy) return;
     menuX = e.clientX;
     menuY = e.clientY;
     menuVisible = true;
     submenu = null;
-    availableContexts = await contextApi.listAll();
+  }
+
+  async function chooseDestination(action: "copy" | "move") {
+    await perform("載入目標", async () => {
+      const contexts = await contextApi.listAll();
+      if (!menuVisible) return;
+      availableContexts = contexts;
+      submenu = action;
+    });
   }
 
   function closeMenu() {
     menuVisible = false;
     submenu = null;
-    renaming = false;
   }
 
+  function focusRename(input: HTMLInputElement) { input.focus(); }
+
   function startRename() {
+    if (busy) return;
     renaming = true;
     renameValue = note.title || "";
     menuVisible = false;
   }
 
   async function submitRename() {
+    if (!renaming || busy) return;
     const newTitle = renameValue.trim();
     if (newTitle && newTitle !== note.title) {
-      await notesApi.rename(note.contextId, note.id, newTitle);
-      // 廣播給可能開著的 NoteWindow（不會回送 title-changed，避免 echo loop）
-      await emit("waypoint://note-renamed-from-list", {
-        noteId: note.id,
-        contextId: note.contextId,
-        title: newTitle,
+      await perform("重新命名", async () => {
+        await notesApi.rename(note.contextId, note.id, newTitle);
+        dispatch("changed");
+        renaming = false;
       });
-      dispatch("changed");
+      return;
     }
     renaming = false;
   }
 
   async function doDuplicate(dstCtx: string | null) {
-    await notesApi.duplicate(note.contextId, note.id, dstCtx);
-    dispatch("changed");
-    closeMenu();
+    await perform("複製", async () => {
+      await notesApi.duplicate(note.contextId, note.id, dstCtx);
+      dispatch("changed");
+      closeMenu();
+    });
   }
 
   async function doMove(dstCtx: string | null) {
     if (dstCtx === note.contextId) { closeMenu(); return; }
-    await notesApi.move(note.contextId, note.id, dstCtx);
-    dispatch("changed");
-    closeMenu();
+    await perform("移動", async () => {
+      await notesApi.move(note.contextId, note.id, dstCtx);
+      dispatch("changed");
+      closeMenu();
+    });
   }
 
   function doDelete() {
@@ -89,9 +121,11 @@
   }
 
   async function confirmDelete() {
-    await notesApi.delete(note.contextId, note.id);
-    dispatch("changed");
-    deleteDialogOpen = false;
+    await perform("刪除", async () => {
+      await notesApi.delete(note.contextId, note.id);
+      dispatch("changed");
+      deleteDialogOpen = false;
+    });
   }
 
   function cancelDelete() {
@@ -102,7 +136,7 @@
     if (!e.dataTransfer) return;
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/x-waypoint-note", note.id);
-    dispatch("dragstart", { noteId: note.id });
+    e.dataTransfer.setData("text/x-waypoint-context", JSON.stringify(note.contextId));
   }
 
   function handleDragOver(e: DragEvent) {
@@ -111,32 +145,31 @@
     if (!Array.from(t).includes("text/x-waypoint-note")) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    dispatch("dragover", { noteId: note.id });
   }
 
   function handleDrop(e: DragEvent) {
     if (!e.dataTransfer) return;
     const srcId = e.dataTransfer.getData("text/x-waypoint-note");
-    if (!srcId) return;
+    if (!srcId || e.dataTransfer.getData("text/x-waypoint-context") !== JSON.stringify(note.contextId)) return;
     e.preventDefault();
-    dispatch("drop", { noteId: note.id });
+    dispatch("drop", { sourceId: srcId, targetId: note.id });
   }
 </script>
 
-<svelte:window on:click={closeMenu} />
 
 {#if renaming}
   <div class="note-item renaming">
     <span class="icon">📄</span>
     <input
       class="rename-input"
+      disabled={busy}
       bind:value={renameValue}
       on:keydown={(e) => {
         if (e.key === "Enter") submitRename();
         else if (e.key === "Escape") renaming = false;
       }}
       on:blur={submitRename}
-      autofocus
+      use:focusRename
     />
   </div>
 {:else}
@@ -159,12 +192,14 @@
   </div>
 {/if}
 
+{#if operationError}<p role="alert" class="operation-error">{operationError}</p>{/if}
+
 {#if menuVisible}
-  <div class="context-menu" style="left:{menuX}px;top:{menuY}px" on:click|stopPropagation={() => {}}>
+  <div class="context-menu" style="left:{menuX}px;top:{menuY}px" use:closeOnOutsideClick={closeMenu}>
     <button on:click={startRename}>重新命名…</button>
-    <div class="divider" />
+    <div class="divider"></div>
     {#if submenu !== "copy"}
-      <button on:click={() => submenu = "copy"}>複製到 ▸</button>
+      <button disabled={busy} on:click={() => chooseDestination("copy")}>複製到 ▸</button>
     {:else}
       <div class="submenu-label">複製到：</div>
       <button on:click={() => doDuplicate(null)}>🌐 全域</button>
@@ -173,7 +208,7 @@
       {/each}
     {/if}
     {#if submenu !== "move"}
-      <button on:click={() => submenu = "move"}>移動到 ▸</button>
+      <button disabled={busy} on:click={() => chooseDestination("move")}>移動到 ▸</button>
     {:else}
       <div class="submenu-label">移動到：</div>
       <button on:click={() => doMove(null)} disabled={note.contextId === null}>🌐 全域</button>
@@ -181,33 +216,18 @@
         <button on:click={() => doMove(ctx)} disabled={note.contextId === ctx}>{ctx}</button>
       {/each}
     {/if}
-    <div class="divider" />
+    <div class="divider"></div>
     <button class="danger" on:click={doDelete}>刪除筆記</button>
   </div>
 {/if}
 
 {#if deleteDialogOpen}
-  <div
-    class="dialog-overlay"
-    on:click={cancelDelete}
-    on:keydown={(e) => { if (e.key === "Escape") cancelDelete(); }}
-    role="dialog"
-    aria-modal="true"
-    tabindex="-1"
-  >
-    <div class="dialog" on:click|stopPropagation on:keydown|stopPropagation role="document">
-      <div class="dialog-msg">
-        刪除筆記「<strong>{note.title || "Untitled"}</strong>」？
-      </div>
-      <div class="dialog-actions">
-        <button on:click={cancelDelete}>取消</button>
-        <button class="danger" on:click={confirmDelete} autofocus>刪除</button>
-      </div>
-    </div>
-  </div>
+  <ConfirmDialog message={`刪除筆記「${note.title || "Untitled"}」？`} confirmText="刪除" {busy}
+    onConfirm={confirmDelete} onCancel={cancelDelete} />
 {/if}
 
 <style>
+  .operation-error { color: var(--accent-danger, #c0392b); font-size: 12px; padding: 0 10px; }
   .note-item {
     display: flex;
     align-items: center;
@@ -271,59 +291,4 @@
     margin: 4px 0;
   }
 
-  /* 刪除確認對話框 — 限制寬度避免在 220px 列表視窗中爆寬 */
-  .dialog-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.55);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 10000;
-    padding: 8px;
-  }
-  .dialog {
-    background: var(--bg-secondary);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
-    /* min(列表寬 - padding, 內容上限) — 220px 列表 → 此 box 最寬約 200px */
-    max-width: calc(100vw - 16px);
-    width: 100%;
-    padding: 12px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .dialog-msg {
-    font-size: 12px;
-    color: var(--text-primary);
-    line-height: 1.5;
-    word-break: break-word;
-  }
-  .dialog-msg strong {
-    color: var(--text-link);
-    font-weight: 600;
-  }
-  .dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-  .dialog-actions button {
-    padding: 4px 12px;
-    background: var(--bg-tertiary);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    color: var(--text-primary);
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .dialog-actions button:hover { background: var(--bg-hover); }
-  .dialog-actions button.danger {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: white;
-  }
-  .dialog-actions button.danger:hover { filter: brightness(1.1); }
 </style>

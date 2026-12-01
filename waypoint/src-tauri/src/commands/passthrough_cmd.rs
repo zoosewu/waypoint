@@ -5,23 +5,11 @@ pub fn target_state(states: &[bool]) -> bool {
     states.is_empty() || !states.iter().all(|&s| s)
 }
 
-/// 從 webview URL 解析 contextId 參數
-/// 範例：tauri://localhost/#view=note&noteId=xxx&contextId=steam → Some("steam")
-///        tauri://localhost/#view=note&noteId=xxx&contextId=null  → None
-pub fn parse_context_id_from_url(url: &str) -> Option<String> {
-    let q = url.split("contextId=").nth(1)?;
-    let v = q.split('&').next()?;
-    if v.is_empty() || v == "null" {
-        None
-    } else {
-        Some(v.to_string())
-    }
-}
-
 fn collect_note_labels(app: &AppHandle) -> Vec<String> {
     app.webview_windows()
         .into_iter()
-        .filter(|(label, _)| label.starts_with("note-"))
+        .filter(|(label, _)| label.strip_prefix("note-").is_some_and(|id|
+            !app.state::<crate::state::AppState>().window_cache.lock().unwrap().is_hidden(id)))
         .map(|(label, _)| label)
         .collect()
 }
@@ -32,11 +20,17 @@ pub fn cmd_set_passthrough(app: AppHandle, note_label: String, on: bool) -> Resu
         win.set_ignore_cursor_events(on).map_err(|e| e.to_string())?;
         // 持久化：解析 note_id 與 contextId，寫回 settings.json
         if let Some(note_id) = note_label.strip_prefix("note-") {
-            let url_str = win.url().map(|u| u.to_string()).unwrap_or_default();
-            let ctx = parse_context_id_from_url(&url_str);
-            if let Ok(mut note) = crate::storage::notes::read_note(ctx.as_deref(), note_id) {
-                note.settings.passthrough = on;
-                let _ = crate::storage::notes::save_settings(ctx.as_deref(), note_id, &note.settings);
+            let saved = {
+                let _access = crate::storage::context_access::read();
+                let context = app.state::<crate::state::AppState>().open_notes_context.lock().unwrap().get(note_id).cloned();
+                context.ok_or_else(|| crate::error::WaypointError::NoteNotFound(note_id.into())).and_then(|context|
+                    crate::storage::notes::update_settings(context.as_deref(), note_id,
+                        crate::storage::notes::NoteSettingsPatch { passthrough: Some(on), ..Default::default() }))
+            };
+            if let Err(error) = saved {
+                let old = *app.state::<crate::state::AppState>().passthrough_state.lock().unwrap().get(&note_label).unwrap_or(&false);
+                let _ = win.set_ignore_cursor_events(old);
+                return Err(error.to_string());
             }
         }
     }
@@ -69,6 +63,7 @@ pub fn cmd_toggle_passthrough_global(app: AppHandle) -> Result<(), String> {
     };
     let target = target_state(&states);
     let state = app.state::<crate::state::AppState>();
+    state.global_passthrough.store(target, std::sync::atomic::Ordering::SeqCst);
     if target {
         // going on：snapshot 當下 list_open，Rust 端直接 hide list（不走
         // cmd_hide_window，避免 active_mode 被設 false 導致 foreground_watcher
@@ -92,71 +87,85 @@ pub fn cmd_toggle_passthrough_global(app: AppHandle) -> Result<(), String> {
     for l in labels {
         cmd_set_passthrough(app.clone(), l, target)?;
     }
-    // 離開穿透時：把焦點 + 游標放到當前 context 最後編輯的筆記末，方便 user 接著打字。
-    // 在 spawned thread 內 delay 200ms 才執行，讓上面的 open_list_window + set_focus
-    // 跟 cmd_set_passthrough 全部 settle 完；否則 Linux KDE 上 list 的 set_focus 會贏過
-    // 我們對 note 的 set_focus，導致 list 拿走焦點，user 打字進不去筆記。
+    // Restore cursor only after all native passthrough changes have completed.
+    // Linux retains its KDE settling retries; other platforms focus once now.
     if !target {
         let active_ctx = state.active_context_id.lock().unwrap().clone();
         let key = active_ctx.unwrap_or_else(|| "_global_only_".to_string());
         let last_note = state.last_edited_per_context.lock().unwrap().get(&key).cloned();
         if let Some(note_id) = last_note {
-            let app_clone = app.clone();
-            std::thread::spawn(move || {
-                // Steam Deck KDE 上 200ms 後 list 的 set_focus 還沒 settle，
-                // 我們對 note 的 set_focus 被吃掉 → 離開穿透後游標進不去筆記。
-                // 拉長到 350ms，並在 700ms 再補一次 raise+emit 涵蓋 grace window。
-                let label = format!("note-{note_id}");
-                for (delay_ms, emit_cursor) in [(350u64, true), (700u64, true)] {
-                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-                    if let Some(win) = app_clone.get_webview_window(&label) {
-                        let _ = win.show();
-                        let _ = win.unminimize();
-                        let _ = win.set_always_on_top(false);
-                        let _ = win.set_always_on_top(true);
-                        let _ = win.set_focus();
+            #[cfg(not(target_os = "linux"))]
+            restore_note_focus(&app, &note_id);
+            #[cfg(target_os = "linux")]
+            {
+                let app_clone = app.clone();
+                std::thread::spawn(move || {
+                    // Let the KDE list focus settle before returning to the note.
+                    for delay_ms in [350u64, 700u64] {
+                        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                        if !restore_note_focus(&app_clone, &note_id) { break; }
                     }
-                    if emit_cursor {
-                        // NoteWindow listen 並比對 note_id；payload 帶 String，前端比對
-                        let _ = app_clone.emit("waypoint://focus-and-cursor-end", &note_id);
-                    }
-                }
-            });
+                });
+            }
         }
     }
     Ok(())
 }
 
+fn should_restore_focus(active: bool, passthrough: bool, hidden: bool, visible: bool, note_context: Option<&str>, active_context: Option<&str>) -> bool {
+    active && !passthrough && !hidden && visible && (note_context.is_none() || note_context == active_context)
+}
+
+fn restore_note_focus(app: &AppHandle, note_id: &str) -> bool {
+    let label = format!("note-{note_id}");
+    let Some(win) = app.get_webview_window(&label) else { return false; };
+    let visible = win.is_visible().unwrap_or(false);
+    let allowed = {
+        let _access = crate::storage::context_access::read();
+        let state = app.state::<crate::state::AppState>();
+        let context = state.open_notes_context.lock().unwrap().get(note_id).cloned();
+        let Some(context) = context else { return false; };
+        let active_context = state.active_context_id.lock().unwrap().clone();
+        let passthrough = state.global_passthrough.load(std::sync::atomic::Ordering::SeqCst)
+            || state.passthrough_state.lock().unwrap().get(&label).copied().unwrap_or(false);
+        let hidden = state.window_cache.lock().unwrap().is_hidden(note_id);
+        should_restore_focus(state.active_mode.load(std::sync::atomic::Ordering::SeqCst), passthrough, hidden, visible, context.as_deref(), active_context.as_deref())
+    };
+    if !allowed { return false; }
+    // Do not show hidden windows or send cursor requests for missing notes.
+    crate::hotkey::raise_once(&win);
+    if win.is_focused().unwrap_or(false) { let _ = app.emit("waypoint://focus-and-cursor-end", note_id); }
+    true
+}
+
 #[tauri::command]
 pub fn cmd_mark_note_edited(app: AppHandle, note_id: String) -> Result<(), String> {
+    let _access = crate::storage::context_access::read();
     let state = app.state::<crate::state::AppState>();
-    let active_ctx = state.active_context_id.lock().unwrap().clone();
-    let key = active_ctx.unwrap_or_else(|| "_global_only_".to_string());
+    let context = state.open_notes_context.lock().unwrap().get(&note_id).cloned().ok_or("Note is not open")?;
+    let key = context.unwrap_or_else(|| "_global_only_".to_string());
     state.last_edited_per_context.lock().unwrap().insert(key, note_id);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{target_state, parse_context_id_from_url};
+    use super::{target_state, should_restore_focus};
     #[test] fn mixed_targets_on() { assert_eq!(target_state(&[true, false, true]), true); }
     #[test] fn all_on_targets_off() { assert_eq!(target_state(&[true, true, true]), false); }
     #[test] fn all_off_targets_on() { assert_eq!(target_state(&[false, false]), true); }
     #[test] fn empty_targets_on() { assert_eq!(target_state(&[]), true); }
 
     #[test]
-    fn parse_context_null_returns_none() {
-        let url = "tauri://localhost/#view=note&noteId=abc&contextId=null";
-        assert_eq!(parse_context_id_from_url(url), None);
+    fn focus_restore_requires_a_visible_editable_note_in_the_current_context() {
+        assert!(should_restore_focus(true, false, false, true, Some("a"), Some("a")));
+        assert!(should_restore_focus(true, false, false, true, None, Some("a")));
+        assert!(!should_restore_focus(true, false, false, true, Some("a"), Some("b")));
+        assert!(!should_restore_focus(true, false, false, true, Some("a"), None));
+        assert!(!should_restore_focus(false, false, false, true, None, None));
+        assert!(!should_restore_focus(true, true, false, true, None, None));
+        assert!(!should_restore_focus(true, false, true, true, None, None));
+        assert!(!should_restore_focus(true, false, false, false, None, None));
     }
-    #[test]
-    fn parse_context_value_returns_some() {
-        let url = "tauri://localhost/#view=note&noteId=abc&contextId=steam&extra=x";
-        assert_eq!(parse_context_id_from_url(url), Some("steam".to_string()));
-    }
-    #[test]
-    fn parse_context_missing_returns_none() {
-        let url = "tauri://localhost/#view=note&noteId=abc";
-        assert_eq!(parse_context_id_from_url(url), None);
-    }
+
 }

@@ -1,192 +1,104 @@
 <script lang="ts">
+  import ReleasePanel from "./ReleasePanel.svelte";
   import { onMount, onDestroy } from "svelte";
-  import { listen, emit } from "@tauri-apps/api/event";
+  import { listen } from "@tauri-apps/api/event";
   import GlobalSection from "./list/GlobalSection.svelte";
   import ContextSection from "./list/ContextSection.svelte";
   import DraggableTitlebar from "./DraggableTitlebar.svelte";
-  import { notes as notesApi, context as contextApi, session as sessionApi, windows as windowsApi, diag as diagApi } from "../lib/api";
+  import { notes as notesApi, context as contextApi, session as sessionApi, windows as windowsApi } from "../lib/api";
   import { globalNotes, contextNotes, activeContextId } from "../lib/stores";
+  import { errorMessage } from "../lib/errors";
+  import { createListController } from "../lib/listController";
+  import { createSubscriptions } from "../lib/subscriptions";
 
   let currentContextId: string | null = null;
-  let openGlobalNoteIds: string[] = [];
-  let openContextNoteIds: string[] = [];
-  let unlisten: (() => void) | null = null;
-  let unlistenCollapse: (() => void) | null = null;
-  let unlistenShown: (() => void) | null = null;
-  let unlistenTitleChanged: (() => void) | null = null;
-  let unlistenDeleted: (() => void) | null = null;
-  let unlistenPassthroughOn: (() => void) | null = null;
-  let unlistenContextChanged: (() => void) | null = null;
-
-  async function loadContextAndSession() {
-    currentContextId = await contextApi.getActive();
-    activeContextId.set(currentContextId);
-
-    const [globals, contexts] = await Promise.all([
-      notesApi.list(null),
-      currentContextId ? notesApi.list(currentContextId) : Promise.resolve([]),
-    ]);
-    globalNotes.set(globals);
-    contextNotes.set(contexts);
-
-    // detector 失敗時 currentContextId=null，仍要記錄/還原全域筆記。
-    // 用 "_global_only_" 這個 session key 專存全域筆記列表（reserved 不會跟真實 context 撞）。
-    const sessionKey = currentContextId ?? "_global_only_";
-    const sess = await sessionApi.load(sessionKey);
-    openContextNoteIds = currentContextId ? sess.openContextNotes : [];
-    openGlobalNoteIds = sess.openGlobalNotes;
-    if (currentContextId) {
-      for (const nId of sess.openContextNotes) {
-        await windowsApi.openNote(nId, currentContextId);
-      }
-    }
-    for (const nId of sess.openGlobalNotes) {
-      await windowsApi.openNote(nId, null);
-    }
-  }
-
-  function handleNoteOpened(noteId: string, isGlobal: boolean) {
-    if (isGlobal) {
-      if (!openGlobalNoteIds.includes(noteId))
-        openGlobalNoteIds = [...openGlobalNoteIds, noteId];
-    } else {
-      if (!openContextNoteIds.includes(noteId))
-        openContextNoteIds = [...openContextNoteIds, noteId];
-    }
-  }
-
-  function handleNoteClosed(noteId: string, isGlobal: boolean) {
-    if (isGlobal) {
-      openGlobalNoteIds = openGlobalNoteIds.filter(id => id !== noteId);
-    } else {
-      openContextNoteIds = openContextNoteIds.filter(id => id !== noteId);
-    }
-  }
-
-  onMount(async () => {
-    await loadContextAndSession();
-
-    unlisten = await listen<{ noteId: string; isGlobal: boolean }>("note-closed", (event) => {
-      handleNoteClosed(event.payload.noteId, event.payload.isGlobal);
-    });
-
-    unlistenCollapse = await listen("waypoint://collapse-all-requested", async () => {
-      await handleCollapseAll();
-    });
-
-    // 當 list 再次被叫出（Rust 端重用既存視窗），重新依當前前景 app 載入 context / session
-    unlistenShown = await listen("waypoint://list-shown", async () => {
-      await loadContextAndSession();
-    });
-
-    // NoteWindow 改名 -> 重新載入清單
-    unlistenTitleChanged = await listen("waypoint://note-title-changed", async () => {
-      await reloadLists();
-    });
-
-    // 筆記刪除 -> 從 openIds 移除（避免 collapseAll 把幽靈 id 寫回 session）並重新載入清單
-    unlistenDeleted = await listen<{ noteId: string; contextId: string | null }>(
-      "waypoint://note-deleted",
-      async (event) => {
-        if (event.payload.contextId === null) {
-          openGlobalNoteIds = openGlobalNoteIds.filter(id => id !== event.payload.noteId);
-        } else {
-          openContextNoteIds = openContextNoteIds.filter(id => id !== event.payload.noteId);
-        }
-        await reloadLists();
-      }
-    );
-
-    // 穿透模式開啟：list 由 Rust 端直接 hide（避免 cmd_hide_window 把 active_mode
-    // 設 false，否則 foreground_watcher 會停 emit context-changed，穿透中切視窗無法
-    // 切 context）。此 listener 仍註冊以利未來擴充，但目前無需動作。
-    unlistenPassthroughOn = await listen("waypoint://passthrough-globally-on", async () => {});
-
-    // OS 前景視窗變化 -> 切換 list 顯示的 context（item 8）
-    // 不能用 collapseAll：那會把 list 也 hide。
-    // 序列化：同時間只跑一個 switching 流程；事件密集時新事件記在 pendingCtx，
-    // 等當前流程跑完再處理（消費最新值，避免堆積）。否則多個 listener 並發跑
-    // close+reload 會互相覆蓋導致 UI 卡在錯誤的 context。
-    let switching = false;
-    let pendingCtx: string | null = null;
-
-    async function performContextSwitch() {
-      switching = true;
-      try {
-        while (true) {
-          await emit("waypoint://flush-and-save-now");
-          await new Promise((r) => setTimeout(r, 200));
-          await sessionApi.save(currentContextId ?? "_global_only_", {
-            openContextNotes: currentContextId ? openContextNoteIds : [],
-            openGlobalNotes: openGlobalNoteIds,
-          });
-          const notesToClose = [...openContextNoteIds, ...openGlobalNoteIds];
-          for (const nId of notesToClose) {
-            await windowsApi.closeNote(nId).catch(() => {});
-          }
-          openContextNoteIds = [];
-          openGlobalNoteIds = [];
-          await loadContextAndSession();
-          diagApi.log("list", `performContextSwitch done currentCtx=${currentContextId} contextNotes=${$contextNotes.length} globalNotes=${$globalNotes.length}`).catch(() => {});
-          // 如果途中有新事件進來，再跑一次（最後一個 pending 才反映最新狀態）
-          if (pendingCtx === null) break;
-          pendingCtx = null;
-        }
-      } finally {
-        switching = false;
-      }
-    }
-
-    unlistenContextChanged = await listen<string>("waypoint://active-context-changed", async (event) => {
-      diagApi.log("list", `received active-context-changed payload=${event.payload} switching=${switching} currentCtx=${currentContextId}`).catch(() => {});
-      if (switching) {
-        pendingCtx = event.payload;
-        return;
-      }
-      pendingCtx = null;
-      await performContextSwitch();
-    });
+  let actionError = "";
+  let listenerError = "";
+  let retryAction: () => Promise<void> = async () => {};
+  const subscriptions = createSubscriptions();
+  const controller = createListController({
+    getActive: contextApi.getActive,
+    list: notesApi.list,
+    loadSession: sessionApi.load,
+    suspend: windowsApi.suspendNotes,
+    restore: windowsApi.restoreNote,
+    publish(snapshot) {
+      currentContextId = snapshot.contextId;
+      activeContextId.set(snapshot.contextId);
+      if ($globalNotes !== snapshot.globals) globalNotes.set(snapshot.globals);
+      if ($contextNotes !== snapshot.notes) contextNotes.set(snapshot.notes);
+    },
+    error(error) {
+      actionError = `載入／切換失敗：${errorMessage(error)}`;
+      retryAction = () => controller.request({ reload: true });
+    },
+    settled() { actionError = ""; },
   });
 
-  onDestroy(() => {
-    unlisten?.();
-    unlistenCollapse?.();
-    unlistenShown?.();
-    unlistenTitleChanged?.();
-    unlistenDeleted?.();
-    unlistenPassthroughOn?.();
-    unlistenContextChanged?.();
-  });
+  function subscribe<T>(event: string, handler: (payload: T) => unknown) {
+    return subscriptions.add(event, () => listen<T>(event, ({ payload }) => {
+      if (subscriptions.active()) return handler(payload);
+    }));
+  }
+
+  async function initialize() {
+    try {
+      await Promise.all([
+        subscribe<{ noteId: string; isGlobal: boolean }>("note-closed", payload => controller.closed(payload.noteId)),
+        subscribe<string>("waypoint://session-save-failed", payload => {
+          actionError = `無法收起：${payload}`;
+          retryAction = handleCollapseAll;
+        }),
+        subscribe("waypoint://list-shown", () => controller.shown()),
+        subscribe("waypoint://collapsed", () => controller.pause()),
+        subscribe<{ oldId: string; newId: string; redirects?: Record<string, string>; revision?: number }>("waypoint://context-renamed", payload => controller.renamed(payload.oldId, payload.newId, payload.redirects, payload.revision)),
+        subscribe<{ contextId: string; noteIds: string[]; redirects?: Record<string, string>; revision?: number }>("waypoint://context-deleted", payload => controller.contextDeleted(payload.contextId, payload.noteIds, payload.redirects, payload.revision)),
+        subscribe("waypoint://context-config-changed", () => controller.request({ reload: true })),
+        subscribe<{ noteId: string; contextId: string | null; title: string }>("waypoint://note-title-changed", payload => controller.titleChanged(payload)),
+        subscribe<{ noteId: string; contextId: string | null }>("waypoint://note-deleted", payload => {
+          controller.closed(payload.noteId);
+          return reloadLists();
+        }),
+        subscribe("waypoint://active-context-changed", () => controller.request()),
+      ]);
+      listenerError = "";
+      await controller.request({ restore: true, reload: true });
+    } catch (error) {
+      if (!subscriptions.active()) return;
+      listenerError = `無法同步視窗狀態：${errorMessage(error)}`;
+    }
+  }
+
+  onMount(() => { void initialize(); });
+  onDestroy(() => { controller.dispose(); subscriptions.dispose(); });
+
+  function reloadLists() { return controller.request({ reload: true }); }
 
   async function handleCollapseAll() {
-    await sessionApi.save(currentContextId ?? "_global_only_", {
-      openContextNotes: currentContextId ? openContextNoteIds : [],
-      openGlobalNotes: openGlobalNoteIds,
-    });
-    await windowsApi.collapseAll();
+    controller.pause();
+    try { await windowsApi.collapseAll(); actionError = ""; }
+    catch (error) {
+      await controller.shown();
+      actionError = `無法收起：${errorMessage(error)}`;
+      retryAction = handleCollapseAll;
+    }
   }
 
   async function openHelp() {
     const { invoke } = await import("@tauri-apps/api/core");
     invoke("cmd_open_help").catch(() => {});
   }
-
-  function openSettings() {
-    windowsApi.openSettings().catch(() => {});
-  }
-
+  function openSettings() { windowsApi.openSettings().catch(() => {}); }
   function minimizeList() { windowsApi.minimizeWindow("list").catch(() => {}); }
-  function quitApp() { windowsApi.exitAppWithFlush().catch(() => windowsApi.exitApp().catch(() => {})); }
-
-  async function reloadLists() {
-    const [globals, contexts] = await Promise.all([
-      notesApi.list(null),
-      currentContextId ? notesApi.list(currentContextId) : Promise.resolve([]),
-    ]);
-    globalNotes.set(globals);
-    contextNotes.set(contexts);
+  async function quitApp() {
+    controller.pause();
+    try { await windowsApi.exitAppWithFlush(); }
+    catch (error) {
+      await controller.shown();
+      actionError = `無法結束：${errorMessage(error)}`;
+      retryAction = quitApp;
+    }
   }
-
 </script>
 
 <div class="list-window">
@@ -204,10 +116,15 @@
   </DraggableTitlebar>
 
   <div class="list-body">
+    {#if listenerError}
+      <div role="alert">{listenerError} <button on:click={initialize}>重試</button></div>
+    {/if}
+    {#if actionError}
+      <div role="alert">{actionError} <button on:click={() => retryAction()}>重試</button></div>
+    {/if}
     <GlobalSection
       notes={$globalNotes}
-      openNoteIds={openGlobalNoteIds}
-      on:opened={(e) => handleNoteOpened(e.detail.noteId, e.detail.isGlobal)}
+      on:opened={(e) => controller.opened(e.detail.noteId, e.detail.contextId)}
       on:changed={reloadLists}
     />
     <div class="divider"></div>
@@ -215,13 +132,12 @@
       <ContextSection
         contextId={currentContextId}
         notes={$contextNotes}
-        openNoteIds={openContextNoteIds}
-        on:opened={(e) => handleNoteOpened(e.detail.noteId, e.detail.isGlobal)}
-        on:deleted={() => contextNotes.set([])}
+        on:opened={(e) => controller.opened(e.detail.noteId, e.detail.contextId)}
         on:changed={reloadLists}
       />
     {/if}
   </div>
+  <ReleasePanel />
 </div>
 
 <style>

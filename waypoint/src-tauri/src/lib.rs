@@ -7,9 +7,12 @@ mod state;
 mod storage;
 pub mod taskbar;
 mod tray;
+mod window_cache;
+mod note_close;
+mod session_capture;
+mod updates;
 
 use state::AppState;
-use tauri::Listener;
 use tauri::Manager;
 
 /// 寫 panic / 重大錯誤訊息到 log 檔，Steam Deck / Windows 等無 console 環境下方便使用者回報。
@@ -45,15 +48,23 @@ fn waypoint_log_path() -> Option<std::path::PathBuf> {
 
 pub(crate) fn write_log_line(msg: &str) {
     if let Some(p) = waypoint_log_path() {
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
-            let _ = writeln!(f, "[{}] {}", chrono_like_now(), msg);
-        }
+        let _ = append_log_line(&p, msg);
     }
     eprintln!("[waypoint] {msg}");
+}
+
+fn append_log_line(path: &std::path::Path, msg: &str) -> std::io::Result<()> {
+    use std::io::{ErrorKind, Write};
+    let open = || std::fs::OpenOptions::new().create(true).append(true).open(path);
+    let mut file = match open() {
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let Some(dir) = path.parent() else { return Err(error) };
+            std::fs::create_dir_all(dir)?;
+            open()?
+        }
+        result => result?,
+    };
+    file.write_all(format!("[{}] {msg}\n", chrono_like_now()).as_bytes())
 }
 
 fn chrono_like_now() -> String {
@@ -104,10 +115,16 @@ pub fn run() {
     }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState::default())
+        .manage(commands::flush::FlushRequests::default())
+        .manage(note_close::CloseRequests::default())
         .on_page_load(|window, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                window.app_handle().state::<commands::flush::FlushRequests>().loading(window.label());
+            }
             // 記錄 webview 載入事件，輔助定位「白屏」issue：可比對
             // 「open_list/note_window build OK」與「page load Started/Finished」之間是否中斷。
             write_log_line(&format!(
@@ -118,23 +135,41 @@ pub fn run() {
             ));
         })
         .on_window_event(|window, event| {
-            // 筆記視窗的 close-requested（含 Alt+F4）-> emit note-closed 給 list 做 session 記帳
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if let Some(id) = window.label().strip_prefix("note-") {
+                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    let id = id.to_string();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = note_close::close_note(app, id).await;
+                    });
+                }
+            }
+            // A cancelled/failed close must not clear session or cache membership.
+            if let tauri::WindowEvent::Destroyed = event {
                 let label = window.label().to_string();
                 if let Some(note_id) = label.strip_prefix("note-") {
                     let app = window.app_handle();
-                    // Alt+F4 / WM close path：Rust 端直接保存幾何，避免依賴 JS event 時序
-                    crate::hotkey::save_geometry_for_label(app, &label);
+                    app.state::<commands::flush::FlushRequests>().forget(&label);
+                    let state = app.state::<AppState>();
+                    let eviction = state.window_cache.lock().unwrap().closed(note_id);
+                    state.passthrough_state.lock().unwrap().remove(&label);
                     let context_id = {
+                        let _access = storage::context_access::read();
                         let state = app.state::<crate::state::AppState>();
-                        state
-                            .open_notes_context
-                            .lock()
-                            .ok()
-                            .and_then(|mut m| m.remove(note_id))
-                            .flatten()
+                        let mut notes = state.open_notes_context.lock().unwrap();
+                        let reference = notes.remove(note_id).or_else(|| state.deleted_notes.lock().unwrap().remove(note_id).map(Some));
+                        if !eviction {
+                            if let Some(context) = &reference {
+                                if let Err(error) = storage::session::forget_note(context.as_deref(), note_id) {
+                                    write_log_line(&format!("close session cleanup: {error}"));
+                                }
+                            }
+                        }
+                        reference.flatten()
                     };
                     let is_global = context_id.is_none();
+                    if eviction { return; }
                     let _ = tauri::Emitter::emit(app, "note-closed", serde_json::json!({
                         "noteId": note_id,
                         "contextId": context_id,
@@ -144,7 +179,11 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            updates::update_view, updates::update_preference, updates::check_update,
+            updates::download_update, updates::cancel_update, updates::install_update,
             commands::notes::list_notes,
+            commands::flush::cmd_note_ready,
+            commands::notes::list_note_summaries,
             commands::notes::create_note,
             commands::notes::read_note,
             commands::notes::save_content,
@@ -169,12 +208,16 @@ pub fn run() {
             commands::config_cmd::is_autostart_supported,
             commands::config_cmd::set_autostart,
             hotkey::cmd_open_note_window,
+            hotkey::cmd_restore_note_window,
             hotkey::cmd_collapse_all,
             hotkey::cmd_close_note_window,
+            hotkey::cmd_suspend_note_windows,
+            commands::flush::cmd_ack_note_flush,
             hotkey::cmd_close_window,
             hotkey::cmd_hide_window,
             hotkey::cmd_minimize_window,
             hotkey::cmd_toggle_maximize,
+            hotkey::cmd_current_window_bounds,
             hotkey::cmd_get_window_position,
             hotkey::cmd_set_window_position,
             hotkey::cmd_start_dragging,
@@ -193,6 +236,7 @@ pub fn run() {
             commands::diag::cmd_log_diag,
         ])
         .setup(|app| {
+            updates::start(app.handle());
             // 兩個初始化都用容錯方式：即使 tray 失敗（如 Steam Deck 無 StatusNotifier
             // 或 Flatpak runtime 缺 libayatana-appindicator3.so），至少 hotkey 仍可能
             // 工作；反之亦然。失敗原因寫入 log 檔供回報。
@@ -229,19 +273,13 @@ pub fn run() {
                         .show();
                 }
             }
-            {
-                let handle = app.handle().clone();
-                app.listen("waypoint://show-in-taskbar-changed", move |_| {
-                    taskbar::refresh_taskbar_visibility(&handle);
-                });
-            }
             // Restart 後還原：若有 app_session.json（cmd_restart_app 留下的快照），
             // 依序開回之前的筆記視窗，並視需要叫出列表。讀完即刪檔。
             if let Some(snapshot) = storage::app_session::take() {
                 write_log_line(&format!("restoring {} notes from app_session", snapshot.open_notes.len()));
-                for n in &snapshot.open_notes {
-                    let _ = hotkey::open_note_window(app.handle(), &n.note_id, n.context_id.as_deref());
-                }
+                hotkey::restore_note_windows(app.handle(), snapshot.open_notes.iter().map(|n| {
+                    (n.note_id.as_str(), n.context_id.as_deref())
+                }));
                 if snapshot.list_open {
                     let _ = hotkey::open_list_window(app.handle());
                 }
@@ -299,6 +337,31 @@ mod tests {
     use super::*;
 
     use std::ffi::OsStr;
+
+    #[test]
+    fn concurrent_log_appends_create_the_directory_and_preserve_complete_lines() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("logs").join("today.log");
+        let path = path.as_path();
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for worker in 0..4 {
+                let start = &start;
+                scope.spawn(move || {
+                    start.wait();
+                    for entry in 0..20 {
+                        append_log_line(path, &format!("{worker}/{entry}")).unwrap();
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(path).unwrap();
+        let mut messages: Vec<_> = text.lines().map(|line| line.split_once("] ").unwrap().1).collect();
+        let mut expected: Vec<_> = (0..4).flat_map(|w| (0..20).map(move |i| format!("{w}/{i}"))).collect();
+        messages.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(messages, expected);
+    }
 
     #[test]
     fn log_path_prefers_xdg_state_home() {

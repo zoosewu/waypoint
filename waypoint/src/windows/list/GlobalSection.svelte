@@ -1,62 +1,69 @@
 <script lang="ts">
-  import type { Note } from "../../lib/types";
+  import { orderAfterDrop } from "../../lib/noteOrder";
+  import type { NoteSummary } from "../../lib/types";
   import NoteItem from "./NoteItem.svelte";
   import { notes as notesApi } from "../../lib/api";
   import { createEventDispatcher } from "svelte";
 
-  export let notes: Note[] = [];
-  export let openNoteIds: string[] = [];
+  import { errorMessage } from "../../lib/errors";
+
+  export let notes: NoteSummary[] = [];
 
   const dispatch = createEventDispatcher<{
-    opened: { noteId: string; isGlobal: boolean };
+    opened: { noteId: string; contextId: string | null };
     changed: void;
   }>();
 
-  let draggingId: string | null = null;
+
+  let busy = false;
+  let operationError = "";
+
+  async function perform(label: string, operation: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    operationError = "";
+    try { await operation(); }
+    catch (error) { operationError = `${label}失敗：${errorMessage(error)}`; }
+    finally { busy = false; }
+  }
 
   async function addNote() {
-    const note = await notesApi.create(null, "New Note");
-    notes = [...notes, note];
-    // 附加到 order 尾端
-    const order = notes.map((n) => n.id);
-    await notesApi.setOrder(null, order);
+    await perform("新增筆記", async () => {
+      const note = await notesApi.create(null, "New Note");
+      const order = notes.map(item => item.id).filter(id => id !== note.id);
+      try { await notesApi.setOrder(null, [...order, note.id]); }
+      catch (error) { operationError = `筆記已新增，儲存排序失敗：${errorMessage(error)}`; }
+      dispatch("changed");
+    });
   }
 
   function handleOpened(e: CustomEvent) {
     dispatch("opened", e.detail);
   }
 
-  function onDragstart(e: CustomEvent<{ noteId: string }>) {
-    draggingId = e.detail.noteId;
-  }
-
-  async function onDrop(e: CustomEvent<{ noteId: string }>) {
-    const targetId = e.detail.noteId;
-    if (!draggingId || draggingId === targetId) { draggingId = null; return; }
-    const srcIdx = notes.findIndex((n) => n.id === draggingId);
-    const dstIdx = notes.findIndex((n) => n.id === targetId);
-    if (srcIdx < 0 || dstIdx < 0) { draggingId = null; return; }
-    const next = notes.slice();
-    const [moved] = next.splice(srcIdx, 1);
-    next.splice(dstIdx, 0, moved);
-    notes = next;
-    draggingId = null;
-    await notesApi.setOrder(null, next.map((n) => n.id));
+  async function onDrop(e: CustomEvent<{ sourceId: string; targetId: string }>) {
+    if (busy) return;
+    const { sourceId, targetId } = e.detail;
+    const order = orderAfterDrop(notes, sourceId, targetId);
+    if (!order) return;
+    await perform("儲存排序", async () => {
+      await notesApi.setOrder(null, order);
+      dispatch("changed");
+    });
   }
 </script>
 
 <div class="section">
   <div class="section-header">
     <span class="section-label">🌐 全域筆記</span>
-    <button class="add-btn" on:click={addNote} title="新增全域筆記">+</button>
+    <button disabled={busy} class="add-btn" on:click={addNote} title="新增全域筆記">+</button>
   </div>
+  {#if operationError}<p role="alert">{operationError}</p>{/if}
   {#each notes as note (note.id)}
     <NoteItem
       {note}
-      isOpen={openNoteIds.includes(note.id)}
       on:opened={handleOpened}
       on:changed={() => dispatch("changed")}
-      on:dragstart={onDragstart}
       on:drop={onDrop}
     />
   {/each}

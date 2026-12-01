@@ -31,20 +31,20 @@ fn app_session_path() -> PathBuf {
 }
 
 pub fn save(session: &AppSession) -> Result<(), WaypointError> {
+    let _access = super::context_access::read();
     let path = app_session_path();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&path, serde_json::to_string_pretty(session)?)?;
+    let lock = super::atomic_file::lock_for(&path);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+    super::atomic_file::write(&path, &serde_json::to_vec_pretty(session)?)?;
     Ok(())
 }
 
 /// 讀取並刪檔：只在啟動後恢復一次，避免使用者下次正常啟動時又被恢復。
 pub fn take() -> Option<AppSession> {
+    let _access = super::context_access::read();
     let path = app_session_path();
-    if !path.exists() {
-        return None;
-    }
+    let lock = super::atomic_file::lock_for(&path);
+    let _guard = lock.lock().ok()?;
     let content = std::fs::read_to_string(&path).ok()?;
     let mut sess: AppSession = serde_json::from_str(&content).ok()?;
     sess.open_notes.retain(|r| crate::storage::notes::note_exists(r.context_id.as_deref(), &r.note_id));

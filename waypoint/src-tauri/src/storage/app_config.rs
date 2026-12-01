@@ -2,11 +2,18 @@ use crate::error::WaypointError;
 use crate::storage::paths::app_config_path;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+static REVISION: AtomicU64 = AtomicU64::new(0);
+pub fn revision() -> u64 { REVISION.load(Ordering::SeqCst) }
+pub fn invalidate_cache() { REVISION.fetch_add(1, Ordering::SeqCst); }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextConfig {
     pub match_by: MatchBy,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -16,7 +23,7 @@ pub enum MatchBy {
     Title,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
     #[serde(default = "default_hotkey")]
@@ -31,6 +38,8 @@ pub struct AppConfig {
     pub show_in_taskbar: bool,
     #[serde(default = "default_transparent_includes_text")]
     pub transparent_includes_text: bool,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 fn default_hotkey() -> String {
@@ -58,26 +67,47 @@ impl Default for AppConfig {
             passthrough_hotkey: default_passthrough_hotkey(),
             show_in_taskbar: default_show_in_taskbar(),
             transparent_includes_text: default_transparent_includes_text(),
+            extra: Default::default(),
         }
     }
 }
 
 pub fn load() -> Result<AppConfig, WaypointError> {
     let path = app_config_path();
-    if !path.exists() {
-        return Ok(AppConfig::default());
+    match std::fs::read_to_string(&path) {
+        Ok(content) => Ok(serde_json::from_str(&content)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(AppConfig::default()),
+        Err(error) => Err(error.into()),
     }
-    let content = std::fs::read_to_string(&path)?;
-    Ok(serde_json::from_str(&content)?)
 }
 
-pub fn save(config: &AppConfig) -> Result<(), WaypointError> {
+pub fn update<R>(change: impl FnOnce(&mut AppConfig) -> Result<R, WaypointError>) -> Result<R, WaypointError> {
+    update_with_rollback(|config| Ok((change(config)?, || {})))
+}
+
+/// Keep side-effect rollback under the same lock as config updates.
+pub fn update_with_rollback<R, F: FnOnce()>(change: impl FnOnce(&mut AppConfig) -> Result<(R, F), WaypointError>) -> Result<R, WaypointError> {
     let path = app_config_path();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    let lock = super::atomic_file::lock_for(&path);
+    let _guard = lock.lock().map_err(|error| WaypointError::Io(error.to_string()))?;
+    let mut config = load()?;
+    let previous = config.clone();
+    let (result, rollback) = change(&mut config)?;
+    if config != previous {
+        let commit = serde_json::to_vec_pretty(&config).map_err(WaypointError::from)
+            .and_then(|content| super::atomic_file::write(&path, &content).map_err(WaypointError::from));
+        if let Err(error) = commit { rollback(); return Err(error); }
+        invalidate_cache();
     }
-    let content = serde_json::to_string_pretty(config)?;
-    std::fs::write(&path, content)?;
+    Ok(result)
+}
+
+#[cfg(test)]
+fn save(config: &AppConfig) -> Result<(), WaypointError> {
+    let path = app_config_path();
+    let lock = super::atomic_file::lock_for(&path);
+    let _guard = lock.lock().unwrap();
+    super::atomic_file::write(&path, &serde_json::to_vec_pretty(config)?)?;
     Ok(())
 }
 
@@ -160,5 +190,73 @@ mod tests {
         let loaded = load().unwrap();
         assert_eq!(loaded.hotkey, "Ctrl+Alt+N");
         assert_eq!(loaded.context_aliases.get("steam_win").unwrap(), "steam");
+    }
+
+    #[test]
+    fn parallel_updates_preserve_distinct_fields_and_map_entries() {
+        let (_dir, _guard) = setup();
+        std::thread::scope(|scope| {
+            for writer in 0..4 {
+                scope.spawn(move || {
+                    for revision in 0..15 {
+                        update(|config| {
+                            match writer {
+                                0 => config.hotkey = format!("hotkey-{revision}"),
+                                1 => config.show_in_taskbar = revision % 2 == 1,
+                                2 => { config.context_aliases.insert(format!("alias-{revision}"), "target".into()); },
+                                _ => config.transparent_includes_text = revision % 2 == 1,
+                            }
+                            Ok(())
+                        }).unwrap();
+                    }
+                });
+            }
+        });
+        let config = load().unwrap();
+        assert_eq!(config.hotkey, "hotkey-14");
+        assert!(!config.show_in_taskbar);
+        assert!(!config.transparent_includes_text);
+        assert_eq!(config.context_aliases.len(), 15);
+    }
+
+    #[test]
+    fn updates_preserve_unknown_fields_and_reject_bad_or_readonly_files() {
+        let (_dir, _guard) = setup();
+        let path = app_config_path();
+        super::super::atomic_file::write(&path, br#"{"future":true,"contexts":{"editor":{"matchBy":"process","futureContext":42}}}"#).unwrap();
+        update(|config| { config.hotkey = "Alt+N".into(); Ok(()) }).unwrap();
+        let config = load().unwrap();
+        assert_eq!(config.extra["future"], true);
+        assert_eq!(config.contexts["editor"].extra["futureContext"], 42);
+        let content = std::fs::read(&path).unwrap();
+        let original_permissions = std::fs::metadata(&path).unwrap().permissions();
+        let mut readonly = original_permissions.clone();
+        readonly.set_readonly(true);
+        std::fs::set_permissions(&path, readonly).unwrap();
+        assert!(update(|config| { config.hotkey = "do not save".into(); Ok(()) }).is_err());
+        std::fs::set_permissions(&path, original_permissions).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), content);
+        std::fs::write(&path, "{invalid").unwrap();
+        assert!(update(|config| { config.hotkey = "do not save".into(); Ok(()) }).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{invalid");
+    }
+
+    #[test]
+    fn failed_commit_runs_side_effect_rollback_before_releasing_the_transaction() {
+        let (_dir, _guard) = setup();
+        save(&AppConfig::default()).unwrap();
+        let path = app_config_path();
+        let original = std::fs::metadata(&path).unwrap().permissions();
+        let mut readonly = original.clone(); readonly.set_readonly(true);
+        std::fs::set_permissions(&path, readonly).unwrap();
+        let rolled_back = std::cell::Cell::new(false);
+        let result = update_with_rollback(|config| {
+            config.hotkey = "new".into();
+            Ok(((), || { rolled_back.set(true); }))
+        });
+        std::fs::set_permissions(&path, original).unwrap();
+        assert!(result.is_err());
+        assert!(rolled_back.get());
+        assert_eq!(load().unwrap().hotkey, AppConfig::default().hotkey);
     }
 }

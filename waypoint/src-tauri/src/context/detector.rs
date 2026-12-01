@@ -17,69 +17,63 @@ pub struct FocusedWindowInfo {
 /// 這些 hwnd 的 process 都是 explorer.exe / ShellExperienceHost.exe，
 /// 不過濾的話使用者點工作列就會把 active context 切到 explorer，造成筆記亂跳。
 #[cfg(target_os = "windows")]
-fn is_shell_class(class: &str) -> bool {
-    matches!(
-        class,
-        "Shell_TrayWnd"
-            | "Shell_SecondaryTrayWnd"
-            | "Progman"
-            | "WorkerW"
-            | "Windows.UI.Core.CoreWindow"
-    )
+fn is_shell_class(class: &[u16]) -> bool {
+    // All excluded names are ASCII. Compare their UTF-16 code units directly.
+    ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "Windows.UI.Core.CoreWindow"]
+        .iter().any(|name| name.len() == class.len() && class.iter().copied().eq(name.bytes().map(u16::from)))
 }
 
 #[cfg(target_os = "windows")]
-pub fn get_focused_window() -> Option<FocusedWindowInfo> {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
-    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-    use std::ffi::OsString;
-    use std::os::windows::ffi::OsStringExt;
+mod process_name;
 
+#[cfg(target_os = "windows")]
+use windows::Win32::Foundation::HWND;
+
+#[cfg(target_os = "windows")]
+pub fn focused_window_reader() -> impl FnMut() -> Option<FocusedWindowInfo> {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let mut process = None;
+    move || sample_foreground(|| unsafe { GetForegroundWindow() }, |hwnd| read_window(hwnd, &mut process))
+}
+
+#[cfg(target_os = "windows")]
+fn sample_foreground(
+    mut foreground: impl FnMut() -> HWND,
+    mut read: impl FnMut(HWND) -> Option<FocusedWindowInfo>,
+) -> Option<FocusedWindowInfo> {
+    let mut hwnd = foreground();
+    // A process lookup can outlast a focus change. Retry the new foreground
+    // once, then yield to the watcher if the user is still switching.
+    for _ in 0..2 {
+        if hwnd.0.is_null() { return None; }
+        let info = read(hwnd);
+        let current = foreground();
+        if current == hwnd { return info; }
+        hwnd = current;
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn read_window(hwnd: HWND, process: &mut Option<process_name::CachedProcess>) -> Option<FocusedWindowInfo> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowTextW, GetWindowThreadProcessId};
     unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd == HWND(std::ptr::null_mut()) { return None; }
-
         // 先讀 class name 過濾 shell 視窗（工作列 / 桌面 / 開始選單）。
         // 比 process_name 過濾更精確：explorer.exe 同時是檔案總管與工作列宿主，
         // 只能靠 class name 區分。
         let mut class_buf = [0u16; 256];
         let class_len = GetClassNameW(hwnd, &mut class_buf);
-        if class_len > 0 {
-            let class = OsString::from_wide(&class_buf[..class_len as usize])
-                .to_string_lossy()
-                .to_string();
-            if is_shell_class(&class) {
-                return None;
-            }
+        if class_len > 0 && is_shell_class(&class_buf[..class_len as usize]) {
+            return None;
         }
 
         let mut title_buf = [0u16; 512];
         let len = GetWindowTextW(hwnd, &mut title_buf);
-        let window_title = OsString::from_wide(&title_buf[..len as usize])
-            .to_string_lossy()
-            .to_string();
+        let window_title = String::from_utf16_lossy(&title_buf[..len as usize]);
 
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-
-        let mut name_buf = [0u16; 512];
-        let mut size = name_buf.len() as u32;
-        windows::Win32::System::Threading::QueryFullProcessImageNameW(
-            handle,
-            windows::Win32::System::Threading::PROCESS_NAME_WIN32,
-            windows::core::PWSTR(name_buf.as_mut_ptr()),
-            &mut size,
-        ).ok()?;
-
-        let full_path = OsString::from_wide(&name_buf[..size as usize])
-            .to_string_lossy()
-            .to_string();
-        let process_name = std::path::Path::new(&full_path)
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or(full_path);
+        let process_name = process_name::resolve(process, pid)?;
 
         Some(FocusedWindowInfo { process_name, window_title, pid: Some(pid) })
     }
@@ -107,76 +101,9 @@ pub fn get_focused_window() -> Option<FocusedWindowInfo> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn get_focused_window() -> Option<FocusedWindowInfo> {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::*;
-    use x11rb::rust_connection::RustConnection;
-
-    let (conn, screen_num) = RustConnection::connect(None).ok()?;
-    let screen = &conn.setup().roots[screen_num];
-    let root = screen.root;
-
-    let atom_net_active = conn.intern_atom(false, b"_NET_ACTIVE_WINDOW").ok()?.reply().ok()?.atom;
-    let reply = conn.get_property(false, root, atom_net_active, AtomEnum::WINDOW, 0, 1).ok()?.reply().ok()?;
-    let window_id = u32::from_ne_bytes(reply.value.try_into().ok()?);
-    let window = Window::from(window_id);
-
-    // PID 取得（_NET_WM_PID 不一定存在）。在 Flatpak sandbox 內這 PID 是 host PID
-    // sandbox 看不到對應的 /proc/<pid>/comm，因此 process_name 改用 WM_CLASS 為主。
-    let atom_pid = conn.intern_atom(false, b"_NET_WM_PID").ok()?.reply().ok()?.atom;
-    let pid: Option<u32> = conn.get_property(false, window, atom_pid, AtomEnum::CARDINAL, 0, 1)
-        .ok()
-        .and_then(|c| c.reply().ok())
-        .and_then(|r| <[u8; 4]>::try_from(r.value.as_slice()).ok())
-        .map(u32::from_ne_bytes);
-
-    // 視窗標題（_NET_WM_NAME UTF-8）
-    let atom_name = conn.intern_atom(false, b"_NET_WM_NAME").ok()?.reply().ok()?.atom;
-    let atom_utf8 = conn.intern_atom(false, b"UTF8_STRING").ok()?.reply().ok()?.atom;
-    let window_title = conn.get_property(false, window, atom_name, atom_utf8, 0, 256)
-        .ok()
-        .and_then(|c| c.reply().ok())
-        .map(|r| String::from_utf8_lossy(&r.value).to_string())
-        .unwrap_or_default();
-
-    // process_name：優先 WM_CLASS（X11 atom，Flatpak sandbox 也能取得，不依賴 /proc）
-    // WM_CLASS = "instance\0class\0"，class 通常是 app 名（"Konsole" "firefox" 等）。
-    // 取不到 WM_CLASS 才 fallback /proc/<pid>/comm（非 sandbox 環境仍可用）。
-    let process_name = read_wm_class(&conn, window)
-        .or_else(|| pid.and_then(|p| {
-            std::fs::read_to_string(format!("/proc/{}/comm", p))
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        }))
-        .unwrap_or_default();
-
-    Some(FocusedWindowInfo { process_name, window_title, pid })
-}
-
+mod linux;
 #[cfg(target_os = "linux")]
-fn read_wm_class(
-    conn: &x11rb::rust_connection::RustConnection,
-    window: x11rb::protocol::xproto::Window,
-) -> Option<String> {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::*;
-    let reply = conn
-        .get_property(false, window, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
-        .ok()?
-        .reply()
-        .ok()?;
-    if reply.value.is_empty() { return None; }
-    // "instance\0class\0\0" — split by \0，取 instance 與 class
-    let parts: Vec<&[u8]> = reply.value.split(|&b| b == 0).filter(|s| !s.is_empty()).collect();
-    // 優先 class（parts[1]），fallback instance（parts[0]）
-    parts
-        .get(1)
-        .or_else(|| parts.first())
-        .and_then(|s| std::str::from_utf8(s).ok())
-        .map(|s| s.to_string())
-        .filter(|s| !s.is_empty())
-}
+pub use linux::focused_window_reader;
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 pub fn get_focused_window() -> Option<FocusedWindowInfo> {
@@ -185,7 +112,33 @@ pub fn get_focused_window() -> Option<FocusedWindowInfo> {
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
-    use super::is_shell_class;
+    #[test]
+    fn foreground_sample_only_returns_a_window_that_remained_current_during_its_read() {
+        let sample = |handles: &[usize]| {
+            let mut handles = handles.iter().copied();
+            let mut reads = Vec::new();
+            let info = super::sample_foreground(
+                || super::HWND(handles.next().unwrap() as *mut _),
+                |hwnd| {
+                    let id = hwnd.0 as usize;
+                    reads.push(id);
+                    Some(super::FocusedWindowInfo {
+                        process_name: id.to_string(), window_title: String::new(), pid: None,
+                    })
+                },
+            );
+            (reads, info.map(|info| info.process_name))
+        };
+        assert_eq!(sample(&[1, 1]), (vec![1], Some("1".into())));
+        assert_eq!(sample(&[1, 2, 2]), (vec![1, 2], Some("2".into())));
+        assert_eq!(sample(&[1, 2, 3]), (vec![1, 2], None));
+        assert_eq!(sample(&[1, 0]), (vec![1], None));
+        assert_eq!(sample(&[0]), (vec![], None));
+    }
+
+    fn is_shell_class(name: &str) -> bool {
+        super::is_shell_class(&name.encode_utf16().collect::<Vec<_>>())
+    }
 
     #[test]
     fn taskbar_classes_excluded() {
@@ -209,5 +162,8 @@ mod tests {
         // 檔案總管的 hwnd class 是 CabinetWClass，不是 shell class，必須能正常觸發 context 切換
         assert!(!is_shell_class("CabinetWClass"));
         assert!(!is_shell_class("Chrome_WidgetWin_1"));
+        assert!(!is_shell_class("Shell_TrayWn界"));
+        assert!(!is_shell_class("shell_TrayWnd"));
+        assert!(!super::is_shell_class(&[0xd800; 7]));
     }
 }

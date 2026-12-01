@@ -10,6 +10,28 @@ permissions:
   contents: write
 
 jobs:
+  frontend-checks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: waypoint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: waypoint/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:render -- --workers=2
+
   e2e-windows:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -41,10 +63,6 @@ jobs:
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path waypoint/logs | Out-Null
 
-      - name: Install tauri-driver
-        shell: pwsh
-        run: cargo install tauri-driver --locked *>&1 | Tee-Object -FilePath waypoint/logs/01-tauri-driver.log; exit $LASTEXITCODE
-
       - name: Install frontend dependencies
         working-directory: waypoint
         shell: pwsh
@@ -57,25 +75,29 @@ jobs:
         shell: pwsh
         run: npm run build *>&1 | Tee-Object -FilePath logs/03-build-frontend.log; exit $LASTEXITCODE
 
+      - name: Rust unit tests
+        if: github.event_name == 'pull_request'
+        working-directory: waypoint/src-tauri
+        run: cargo test --locked
+
       - name: Build Tauri binary (release, no bundle)
         working-directory: waypoint
         shell: pwsh
         run: npx tauri build --no-bundle *>&1 | Tee-Object -FilePath logs/04-tauri-build.log; exit $LASTEXITCODE
 
-      - name: Disable runner's bundled msedgedriver
-        # runner 自帶 C:\SeleniumWebDrivers\MsEdgeDriver\<ver>\msedgedriver.exe 永遠是
-        # 最新版（148+），跟 runner 內裝的 Edge browser（往往落後一個版本）對不起來。
-        # 即使下一步用 GITHUB_PATH prepend 自己抓的 driver，tauri-driver 仍可能掃到舊路徑。
-        # 直接把 runner 的 driver rename 掉，逼之後的 step 用我們下載的版本。
+      - name: Install current Evergreen WebView2 for desktop tests
         shell: pwsh
         run: |
-          Get-ChildItem -Path "C:\SeleniumWebDrivers" -Recurse -Filter msedgedriver.exe -ErrorAction SilentlyContinue | ForEach-Object {
-            $bak = "$($_.FullName).bak"
-            Move-Item -Force -Path $_.FullName -Destination $bak
-            Write-Host "Renamed $($_.FullName) -> $bak"
+          $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/?LinkId=2124701' -OutFile $installer
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )CN=Microsoft Corporation(,|$)') {
+            throw 'WebView2 installer does not have a valid Microsoft signature'
           }
+          $setup = Start-Process $installer -ArgumentList '/silent','/install' -Wait -PassThru -WindowStyle Hidden
+          if ($setup.ExitCode -ne 0) { throw "WebView2 installer exited with $($setup.ExitCode)" }
 
-      - name: Download msedgedriver matching installed Edge version
+      - name: Download msedgedriver matching installed WebView2 version
         # runner 內建的 msedgedriver (C:\SeleniumWebDrivers) 跟 Edge browser 各自更新，
         # 經常不對版（v0.2.21~v0.2.23 e2e-windows 連續紅，driver 148 / browser 147）。
         # 改成偵測 Edge 真實版本後從 Microsoft CDN 抓對應 driver。多個 URL fallback：
@@ -148,7 +170,7 @@ jobs:
           if (-not $driver) { throw "msedgedriver.exe not in archive" }
           Add-Content $env:GITHUB_PATH $driver.DirectoryName
           # 顯式把 driver 完整路徑寫到 GITHUB_ENV，wdio.conf.js 透過 WAYPOINT_NATIVE_DRIVER
-          # 傳給 tauri-driver --native-driver，繞掉 PATH 搜尋撿到舊版的問題。
+          # 直接啟動符合 WebView2 版本的 EdgeDriver，連接隔離的測試視窗。
           Add-Content $env:GITHUB_ENV "WAYPOINT_NATIVE_DRIVER=$($driver.FullName)"
           Write-Host "msedgedriver at $($driver.FullName)"
           $driverVer = & $driver.FullName --version
@@ -172,8 +194,20 @@ jobs:
           $msedge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
           if (-not (Test-Path $msedge)) { $msedge = "C:\Program Files\Microsoft\Edge\Application\msedge.exe" }
           if (Test-Path $msedge) { Write-Host "msedge.exe FileVersion: $((Get-Item $msedge).VersionInfo.FileVersion)" }
-          npm run test:e2e *>&1 | Tee-Object -FilePath logs/wdio-full.log
-          exit $LASTEXITCODE
+          # WebView2 supports per-application browser arguments on hosted Windows runners.
+          # Use one loopback port for this serial suite on its dedicated VM.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          try { $env:WAYPOINT_E2E_CDP_PORT = [string]$listener.LocalEndpoint.Port } finally { $listener.Stop() }
+          if (!(Test-Path $policy)) { New-Item -Path $policy -Force | Out-Null }
+          New-ItemProperty -Path $policy -Name 'waypoint.exe' -PropertyType String -Value "--remote-debugging-port=$env:WAYPOINT_E2E_CDP_PORT --remote-debugging-address=127.0.0.1" -ErrorAction Stop | Out-Null
+          try {
+            & node.exe node_modules/@wdio/cli/bin/wdio.js run e2e/wdio.conf.js --bail 1 *>&1 | Tee-Object -FilePath logs/wdio.log
+            exit $LASTEXITCODE
+          } finally {
+            Remove-ItemProperty -Path $policy -Name 'waypoint.exe'
+          }
 
       - name: Upload E2E logs (always)
         if: always()

@@ -104,10 +104,20 @@ pub fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 let _ = open_help_window(app);
             }
             "restart" => {
-                let _ = crate::hotkey::cmd_restart_app(app.clone());
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = crate::hotkey::cmd_restart_app(app).await {
+                        crate::write_log_line(&format!("restart cancelled: {error}"));
+                    }
+                });
             }
             "quit" => {
-                app.exit(0);
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = crate::hotkey::cmd_exit_app_with_flush(app).await {
+                        crate::write_log_line(&format!("exit cancelled: {error}"));
+                    }
+                });
             }
             _ => {}
         })

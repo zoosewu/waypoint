@@ -1,3 +1,4 @@
+#[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
 
 /// 回傳 autostart 功能是否支援（僅 Linux）
@@ -7,6 +8,7 @@ pub fn is_supported() -> bool {
 
 /// 取得 autostart desktop file 路徑
 /// ~/.config/autostart/waypoint.desktop
+#[cfg(target_os = "linux")]
 fn autostart_path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("autostart").join("waypoint.desktop"))
 }

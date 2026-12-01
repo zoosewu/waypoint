@@ -1,17 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Note, NoteSettings, Session, AppConfig } from "./types";
+import type { Note, NoteSummary, NoteSettings, NoteSettingsPatch, Session, AppConfig, WindowBounds } from "./types";
 
 export const notes = {
   list: (contextId: string | null) =>
-    invoke<Note[]>("list_notes", { contextId }),
+    invoke<NoteSummary[]>("list_note_summaries", { contextId }),
   create: (contextId: string | null, title: string) =>
     invoke<Note>("create_note", { contextId, title }),
   read: (contextId: string | null, noteId: string) =>
     invoke<Note>("read_note", { contextId, noteId }),
   saveContent: (contextId: string | null, noteId: string, content: string) =>
     invoke<void>("save_content", { contextId, noteId, content }),
-  saveSettings: (contextId: string | null, noteId: string, settings: NoteSettings) =>
-    invoke<void>("save_note_settings", { contextId, noteId, settings }),
+  saveSettings: (contextId: string | null, noteId: string, settings: NoteSettingsPatch) =>
+    invoke<NoteSettings>("save_note_settings", { contextId, noteId, settings }),
   delete: (contextId: string | null, noteId: string) =>
     invoke<void>("delete_note", { contextId, noteId }),
   rename: (contextId: string | null, noteId: string, newTitle: string) =>
@@ -40,7 +40,7 @@ export const context = {
 };
 
 export const session = {
-  load: (contextId: string) => invoke<Session>("load_session", { contextId }),
+  load: (contextId: string, includeGlobals = true) => invoke<Session>("load_session", { contextId, includeGlobals }),
   save: (contextId: string, sess: Session) =>
     invoke<void>("save_session", { contextId, sess }),
 };
@@ -65,16 +65,24 @@ export const passthrough = {
 };
 
 export const windows = {
+  noteReady: (instance: string) => invoke<boolean>("cmd_note_ready", { instance }),
   openNote: (noteId: string, contextId: string | null) =>
     invoke<void>("cmd_open_note_window", { noteId, contextId }),
+  restoreNote: (noteId: string, contextId: string | null) =>
+    invoke<boolean>("cmd_restore_note_window", { noteId, contextId }),
   collapseAll: () => invoke<void>("cmd_collapse_all"),
-  closeNote: (noteId: string) =>
-    invoke<void>("cmd_close_note_window", { noteId }),
+  closeNote: (noteId: string, instance?: string) =>
+    invoke<void>("cmd_close_note_window", { noteId, instance }),
+  suspendNotes: (noteIds: string[], sourceContext: string | null, preserveSession: boolean, expectedTarget: string) =>
+    invoke<boolean>("cmd_suspend_note_windows", { noteIds, sourceContext, preserveSession, expectedTarget }),
+  acknowledgeFlush: (requestId: string, error: string | null) =>
+    invoke<void>("cmd_ack_note_flush", { requestId, error }),
   openSettings: () => invoke<void>("cmd_open_settings"),
   /** 用 label 關閉視窗（不依賴 getCurrentWindow()）*/
   closeWindow: (label: string) => invoke<void>("cmd_close_window", { label }),
   /** 用 label 隱藏視窗（不依賴 getCurrentWindow()）*/
   hideWindow: (label: string) => invoke<void>("cmd_hide_window", { label }),
+  currentWindowBounds: () => invoke<WindowBounds | null>("cmd_current_window_bounds"),
   /** 最小化指定 label 視窗 */
   minimizeWindow: (label: string) => invoke<void>("cmd_minimize_window", { label }),
   /** 切換最大化狀態 */
@@ -89,7 +97,7 @@ export const windows = {
   startDragging: (label: string) => invoke<void>("cmd_start_dragging", { label }),
   /** 完全結束 Waypoint */
   exitApp: () => invoke<void>("cmd_exit_app"),
-  /** 結束 Waypoint 前先廣播 flush，留 ~300ms 給筆記視窗寫入 */
+  /** 等所有筆記確認儲存完成才退出；失敗時保留程式。 */
   exitAppWithFlush: () => invoke<void>("cmd_exit_app_with_flush"),
   /** 快照目前開啟視窗 → 重新啟動 binary → 退出目前 process */
   restartApp: () => invoke<void>("cmd_restart_app"),
