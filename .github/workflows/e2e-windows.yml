@@ -194,34 +194,19 @@ jobs:
           $msedge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
           if (-not (Test-Path $msedge)) { $msedge = "C:\Program Files\Microsoft\Edge\Application\msedge.exe" }
           if (Test-Path $msedge) { Write-Host "msedge.exe FileVersion: $((Get-Item $msedge).VersionInfo.FileVersion)" }
-          # WebView2 150+ can load pages while refusing CDP for an elevated host.
-          # Run the desktop suite as an ordinary user on this disposable runner.
-          $testUser = 'waypoint-e2e'
-          $password = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
-          $account = New-LocalUser -Name $testUser -Password $password
-          $credential = [pscredential]::new("$env:COMPUTERNAME\$testUser", $password)
+          # WebView2 supports per-application browser arguments on hosted Windows runners.
+          # Use one loopback port for this serial suite on its dedicated VM.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          try { $env:WAYPOINT_E2E_CDP_PORT = [string]$listener.LocalEndpoint.Port } finally { $listener.Stop() }
+          if (!(Test-Path $policy)) { New-Item -Path $policy -Force | Out-Null }
+          New-ItemProperty -Path $policy -Name 'waypoint.exe' -PropertyType String -Value "--remote-debugging-port=$env:WAYPOINT_E2E_CDP_PORT --remote-debugging-address=127.0.0.1" -ErrorAction Stop | Out-Null
           try {
-            $users = Get-LocalGroup -SID 'S-1-5-32-545'
-            if ($account.SID.Value -notin (Get-LocalGroupMember -Group $users).SID.Value) {
-              Add-LocalGroupMember -Group $users -Member $account
-            }
-            $shared = New-Item -ItemType Directory -Path (Join-Path $PWD 'logs/desktop')
-            # Both the driver and browser profile live outside the uploaded logs.
-            & icacls $shared.FullName /grant "*$($account.SID.Value):(OI)(CI)M"
-            if ($LASTEXITCODE) { throw 'Could not grant access to the desktop log directory' }
-            $scratch = New-Item -ItemType Directory -Path (Join-Path $env:PUBLIC ('waypoint-' + [guid]::NewGuid()))
-            & icacls $scratch.FullName /grant "*$($account.SID.Value):(OI)(CI)M"
-            if ($LASTEXITCODE) { throw 'Could not grant access to the desktop test profile' }
-            Copy-Item -LiteralPath $env:WAYPOINT_NATIVE_DRIVER -Destination $scratch.FullName
-            $env:WAYPOINT_NATIVE_DRIVER = Join-Path $scratch.FullName 'msedgedriver.exe'
-            $env:TEMP = $env:TMP = $env:HOME = $scratch.FullName
-            $env:LOCALAPPDATA = $env:APPDATA = $scratch.FullName
-            $driver = Start-Process -FilePath (Get-Command node.exe).Source -Credential $credential -LoadUserProfile -WindowStyle Hidden -WorkingDirectory $PWD.Path -ArgumentList 'node_modules/@wdio/cli/bin/wdio.js','run','e2e/wdio.conf.js','--bail','1' -Wait -PassThru -RedirectStandardOutput "$shared/wdio.log" -RedirectStandardError "$shared/wdio-errors.log"
-            Get-Content "$shared/wdio.log" -Tail 50
-            Get-Content "$shared/wdio-errors.log" -Tail 30
-            exit $driver.ExitCode
+            & node.exe node_modules/@wdio/cli/bin/wdio.js run e2e/wdio.conf.js --bail 1 *>&1 | Tee-Object -FilePath logs/wdio.log
+            exit $LASTEXITCODE
           } finally {
-            Remove-LocalUser -SID $account.SID
+            Remove-ItemProperty -Path $policy -Name 'waypoint.exe'
           }
 
       - name: Upload E2E logs (always)

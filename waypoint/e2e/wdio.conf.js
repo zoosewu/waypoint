@@ -65,7 +65,7 @@ export const config = {
       const listener = net.createServer();
       await new Promise((resolve, reject) => {
         listener.once("error", reject);
-        listener.listen(0, "127.0.0.1", resolve);
+        listener.listen(Number(process.env.WAYPOINT_E2E_CDP_PORT ?? 0), "127.0.0.1", resolve);
       });
       const port = listener.address().port;
       await new Promise(resolve => listener.close(resolve));
