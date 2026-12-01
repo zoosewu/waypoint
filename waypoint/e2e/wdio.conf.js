@@ -1,7 +1,7 @@
 // WebdriverIO + tauri-driver 設定
 // Windows CI attaches EdgeDriver to a dedicated Waypoint WebView2 profile.
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import net from "node:net";
@@ -62,26 +62,34 @@ export const config = {
     process.env.WAYPOINT_E2E = "1";
     if (attachWebView) {
       profile = await mkdtemp(path.join(os.tmpdir(), "waypoint-wdio-"));
-      // Let WebView2 choose the debug port and read it from its own isolated profile.
+      const listener = net.createServer();
+      await new Promise((resolve, reject) => {
+        listener.once("error", reject);
+        listener.listen(0, "127.0.0.1", resolve);
+      });
+      const port = listener.address().port;
+      await new Promise(resolve => listener.close(resolve));
       app = spawn(binary, [], {
         env: { ...process.env, WAYPOINT_DATA_DIR: path.join(profile, "notes"),
-          WEBVIEW2_USER_DATA_FOLDER: profile, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0" },
+          WEBVIEW2_USER_DATA_FOLDER: profile, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1` },
         stdio: "inherit",
       });
       process.once("exit", () => { app?.kill(); tauriDriver?.kill(); });
       const deadline = Date.now() + 30000;
-      let port;
+      let ready = false;
+      let detail = "";
       while (Date.now() < deadline) {
         if (app.exitCode !== null) throw new Error(`Waypoint exited before WebView2 startup: ${app.exitCode}`);
         try {
-          port = Number((await readFile(path.join(profile, "EBWebView", "DevToolsActivePort"), "utf8")).split("\n")[0]);
-          const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-          if (pages.some(page => page.url.includes("view=list"))) break;
-        } catch { /* The runtime creates its profile during startup. */ }
-        port = undefined;
+          const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) });
+          const pages = await response.json();
+          ready = pages.some(page => page.url.includes("view=list"));
+          if (ready) break;
+          detail = `target types: ${pages.map(page => page.type).join(", ")}`;
+        } catch (error) { detail = error.cause?.code ?? error.message; }
         await new Promise(resolve => setTimeout(resolve, 150));
       }
-      if (!port) throw new Error("The Waypoint list WebView did not become ready");
+      if (!ready) throw new Error(`Waypoint CDP on port ${port} did not expose the list: ${detail}`);
       capabilities["ms:edgeOptions"].debuggerAddress = `127.0.0.1:${port}`;
       tauriDriver = spawn(process.env.WAYPOINT_NATIVE_DRIVER, ["--port=4444"], { stdio: "inherit" });
       await waitForPort(4444, "127.0.0.1", 20000);
