@@ -19,6 +19,14 @@ interface Dependencies {
   settled(): void;
 }
 
+function reuseUnchangedList(previous: NoteSummary[], incoming: NoteSummary[]) {
+  if (previous.length !== incoming.length) return incoming;
+  return incoming.every((note, index) => {
+    const old = previous[index];
+    return old.id === note.id && old.contextId === note.contextId && old.title === note.title;
+  }) ? previous : incoming;
+}
+
 /** One owner for startup, list reactivation, refreshes and foreground changes. */
 export function createListController(api: Dependencies) {
   let snapshot: ListSnapshot = { contextId: null, globals: [], notes: [], openGlobals: [], openNotes: [] };
@@ -119,7 +127,13 @@ export function createListController(api: Dependencies) {
           });
           return result;
         };
-        snapshot = { ...snapshot, contextId: target, globals: globals ? patch(globals, null) : snapshot.globals, notes: patch(notes, target) };
+        const nextNotes = patch(notes, target);
+        snapshot = {
+          ...snapshot,
+          contextId: target,
+          globals: globals ? reuseUnchangedList(snapshot.globals, patch(globals, null)) : snapshot.globals,
+          notes: changing ? nextNotes : reuseUnchangedList(snapshot.notes, nextNotes),
+        };
         pendingTitles = undefined;
         initialized = true;
         suspended = false;
@@ -244,8 +258,8 @@ export function createListController(api: Dependencies) {
       return request({ reload: true });
     },
     opened(id: string, context: Context) {
-      closed.delete(id);
       if (context !== null && (renamed.get(context) ?? context) !== snapshot.contextId) return;
+      closed.delete(id);
       recordOpen(id, context === null ? "openGlobals" : "openNotes");
       publish();
     },

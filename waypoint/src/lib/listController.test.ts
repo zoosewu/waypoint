@@ -24,6 +24,35 @@ function setup() {
 }
 
 describe("list coordination", () => {
+  it("keeps a closed note closed when its earlier open finishes in another context", async () => {
+    const { api, controller, setActive, snapshots } = setup();
+    await controller.shown();
+    controller.closed("local-a");
+    setActive("b");
+    await controller.request();
+    controller.opened("local-a", "a");
+    api.restore.mockClear();
+    setActive("a");
+    await controller.request();
+    expect(api.restore).not.toHaveBeenCalledWith("local-a", "a");
+    expect(snapshots.at(-1)?.openNotes).toEqual([]);
+  });
+
+  it("keeps unchanged lists stable across refreshes and publishes reordered notes", async () => {
+    const { api, controller, snapshots } = setup();
+    const notes = ["first", "second"].map(id => ({ id, contextId: "a", title: id }));
+    api.list.mockImplementation(async context => context ? notes.map(note => ({ ...note })) : []);
+    await controller.shown();
+    const initial = snapshots.at(-1)!;
+    await controller.request({ reload: true });
+    expect(snapshots.at(-1)!.notes).toBe(initial.notes);
+    expect(snapshots.at(-1)!.globals).toBe(initial.globals);
+    notes.reverse();
+    await controller.request({ reload: true });
+    expect(snapshots.at(-1)!.notes.map(note => note.id)).toEqual(["second", "first"]);
+    expect(initial.notes.map(note => note.id)).toEqual(["first", "second"]);
+  });
+
   it("keeps late manual opens out of the next context's suspension list", async () => {
     const { api, controller, snapshots, setActive } = setup();
     await controller.shown();
