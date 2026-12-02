@@ -234,7 +234,7 @@ pub fn collapse_all_waypoint_windows(app: &AppHandle) {
 
 pub fn restore_note_windows<'a>(app: &AppHandle, notes: impl Iterator<Item = (&'a str, Option<&'a str>)>) {
     let opened = restore_distinct_notes(notes, |id, context| {
-        matches!(build_note_window(app, id, context, true), Ok(true))
+        matches!(build_note_window(app, id, context, NotePresentation::Focused), Ok(true))
     });
     // Refresh all taskbar entries once, including when only part of the session survived.
     if opened { crate::taskbar::refresh_taskbar_visibility(app); }
@@ -256,7 +256,11 @@ fn restore_distinct_notes<'a>(
 }
 
 // A passive restore can be skipped when its context or note is already gone.
-fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, focus: bool) -> tauri::Result<bool> {
+#[derive(Clone, Copy, PartialEq)]
+enum NotePresentation { Focused, Passive, Staged }
+
+fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, presentation: NotePresentation) -> tauri::Result<bool> {
+    let focus = presentation == NotePresentation::Focused;
     let label = format!("note-{}", note_id);
     // 記錄 noteId→contextId，給 on_window_event 在 close-requested 時用
     let context = {
@@ -282,6 +286,7 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
     let context_id = context.as_deref();
     if let Some(win) = app.get_webview_window(&label) {
         let state = app.state::<AppState>();
+        if presentation == NotePresentation::Staged { return Ok(true); }
         if state.window_cache.lock().unwrap().is_hidden(note_id) {
             let target = state.global_passthrough.load(Ordering::SeqCst);
             let old = *state.passthrough_state.lock().unwrap().get(&label).unwrap_or(&false);
@@ -309,6 +314,7 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
         .decorations(false)
         .always_on_top(true)
         .focused(focus)
+        .visible(presentation != NotePresentation::Staged)
         .skip_taskbar(true)
         .transparent(true)
         // background_color(透明) → webview 自身底色 (HTML 載入前) 也是 alpha=0；
@@ -382,7 +388,7 @@ fn build_note_window(app: &AppHandle, note_id: &str, context_id: Option<&str>, f
 // webview 會 deadlock 原 webview 的 IPC，造成兩邊白屏。
 #[tauri::command]
 pub async fn cmd_open_note_window(app: AppHandle, note_id: String, context_id: Option<String>) -> Result<(), String> {
-    build_note_window(&app, &note_id, context_id.as_deref(), true).map_err(|e| e.to_string())?;
+    build_note_window(&app, &note_id, context_id.as_deref(), NotePresentation::Focused).map_err(|e| e.to_string())?;
     crate::taskbar::refresh_taskbar_visibility(&app);
     Ok(())
 }
@@ -396,7 +402,7 @@ pub async fn cmd_restore_note_window(app: AppHandle, note_id: String, context_id
         can_restore_note(state.active_mode.load(Ordering::SeqCst), state.active_context_id.lock().unwrap().as_deref(), context.as_deref())
             && crate::storage::notes::note_exists(context.as_deref(), &note_id)
     };
-    if !build_note_window(&app, &note_id, context_id.as_deref(), false).map_err(|error| error.to_string())? {
+    if !build_note_window(&app, &note_id, context_id.as_deref(), NotePresentation::Passive).map_err(|error| error.to_string())? {
         return Ok(false);
     }
     crate::taskbar::schedule_taskbar_refresh(&app);
@@ -435,8 +441,27 @@ pub async fn cmd_close_note_window(app: AppHandle, note_id: String, instance: Op
     crate::note_close::close_note(app, note_id).await
 }
 
+// An abandoned, never-shown editor is an eviction, so its persisted session survives.
+struct StagedNote { app: AppHandle, id: String, newly_created: bool }
+impl Drop for StagedNote {
+    fn drop(&mut self) {
+        if !self.newly_created { return; }
+        let Some(win) = self.app.get_webview_window(&format!("note-{}", self.id)) else { return };
+        let state = self.app.state::<AppState>();
+        if win.is_visible().unwrap_or(true) { return; }
+        {
+            let mut cache = state.window_cache.lock().unwrap();
+            if cache.is_hidden(&self.id) { return; }
+            cache.mark_eviction(&self.id);
+        }
+        if win.destroy().is_err() {
+            state.window_cache.lock().unwrap().closed(&self.id);
+        }
+    }
+}
+
 #[tauri::command]
-pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, source_context: Option<String>, preserve_session: Option<bool>, expected_target: Option<String>) -> Result<bool, String> {
+pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, source_context: Option<String>, preserve_session: Option<bool>, expected_target: Option<String>, incoming_note: Option<String>) -> Result<bool, String> {
     let state = app.state::<AppState>();
     let still_current = || -> Result<bool, String> {
         if !state.active_mode.load(Ordering::SeqCst) { return Err("Waypoint 已收起，取消切換。".into()); }
@@ -451,6 +476,8 @@ pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, sou
     }
     let explicit: HashSet<_> = note_ids.into_iter().collect();
     let mut saved = HashSet::new();
+    let mut staged = None;
+    let mut prepared = false;
     let targets = loop {
         if !still_current()? { return Ok(false); }
         let candidates: BTreeMap<_, _> = {
@@ -468,6 +495,25 @@ pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, sou
         let targets: BTreeMap<_, _> = candidates.into_iter().filter(|(id, _)| {
             app.get_webview_window(&format!("note-{id}")).is_some_and(|win| win.is_visible().unwrap_or(false))
         }).collect();
+        if !prepared && !targets.is_empty() {
+            prepared = true;
+            if let (Some(id), Some(context)) = (incoming_note.as_deref(), expected_target.as_deref()) {
+                let label = format!("note-{id}");
+                let existed = app.get_webview_window(&label).is_some();
+                if build_note_window(&app, id, Some(context), NotePresentation::Staged).map_err(|e| e.to_string())? {
+                    staged = Some(StagedNote { app: app.clone(), id: id.to_owned(), newly_created: !existed });
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while !app.state::<crate::commands::flush::FlushRequests>().is_ready(&label) {
+                        if !still_current()? { return Ok(false); }
+                        if app.get_webview_window(&label).is_none() { staged = None; break; }
+                        if Instant::now() >= deadline { return Err("新筆記尚未就緒，請重試切換。".into()); }
+                        tokio::time::sleep(Duration::from_millis(16)).await;
+                    }
+                    // Recollect visible source windows and flush edits made during loading.
+                    continue;
+                }
+            }
+        }
         let evictions = state.window_cache.lock().unwrap().planned_evictions(&targets);
         let pending: HashSet<_> = targets.keys().cloned().chain(evictions).filter(|id| !saved.contains(id)).collect();
         if pending.is_empty() { break targets; }
@@ -480,6 +526,13 @@ pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, sou
         crate::session_capture::save_visible(&app, Some(source_context.as_deref().unwrap_or("_global_only_"))).map_err(|error| error.to_string())?;
     }
     if !still_current()? { return Ok(false); }
+    if let (Some(next), Some(context)) = (staged.as_mut(), expected_target.as_deref()) {
+        if cmd_restore_note_window(app.clone(), next.id.clone(), Some(context.to_owned())).await? {
+            next.newly_created = false;
+        } else if !still_current()? {
+            return Ok(false);
+        }
+    }
     if !targets.is_empty() {
         for (id, context) in targets {
             suspend_saved_note(&app, id, context, &saved)?;
