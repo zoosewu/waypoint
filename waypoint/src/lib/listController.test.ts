@@ -24,6 +24,19 @@ function setup() {
 }
 
 describe("list coordination", () => {
+  it("selects a still-open destination note and skips an empty destination", async () => {
+    const { api, controller, setActive } = setup();
+    await controller.shown();
+    controller.closed("closed-b");
+    api.loadSession.mockResolvedValue({ openContextNotes: ["closed-b", "open-b"], openGlobalNotes: [] });
+    setActive("b");
+    await controller.request();
+    expect(api.suspend).toHaveBeenLastCalledWith(["local-a"], "a", false, "b", "open-b");
+    setActive(null);
+    await controller.request();
+    expect(api.suspend).toHaveBeenLastCalledWith(["open-b"], "b", false, "_global_only_", undefined);
+  });
+
   it("keeps a closed note closed when its earlier open finishes in another context", async () => {
     const { api, controller, setActive, snapshots } = setup();
     await controller.shown();
@@ -68,7 +81,7 @@ describe("list coordination", () => {
     expect(snapshots.at(-1)?.openGlobals).toContain("manual-global");
     setActive("c");
     await controller.request();
-    expect(api.suspend).toHaveBeenLastCalledWith(["local-b", "manual-b"], "renamed-b", false, "c");
+    expect(api.suspend).toHaveBeenLastCalledWith(["local-b", "manual-b"], "renamed-b", false, "c", "local-c");
   });
 
   it("ignores duplicate close notifications but remembers a close before restoration", async () => {
@@ -226,7 +239,7 @@ describe("list coordination", () => {
     expect(api.restore).not.toHaveBeenCalled();
     expect(api.list).not.toHaveBeenCalled();
     setActive("b"); await controller.request();
-    expect(api.suspend).toHaveBeenCalledWith(["local-a"], "a", false, "b");
+    expect(api.suspend).toHaveBeenCalledWith(["local-a"], "a", false, "b", "local-b");
     expect(api.restore.mock.calls).toEqual([["local-b", "b"]]);
     expect(api.list.mock.calls).toEqual([["b"]]);
     const suspendedAt = api.suspend.mock.invocationCallOrder[0];
@@ -344,6 +357,6 @@ describe("list coordination", () => {
     await controller.request({ reload: true });
     expect(api.restore.mock.calls.filter(([id]) => id === "first")).toHaveLength(1);
     setActive("b"); await controller.request();
-    expect(api.suspend).toHaveBeenCalledWith(["first"], "a", true, "b");
+    expect(api.suspend).toHaveBeenCalledWith(["first"], "a", true, "b", "first");
   });
 });

@@ -53,6 +53,8 @@ impl WindowCache {
         evictions
     }
 
+    pub fn mark_eviction(&mut self, id: &str) { self.evicting.insert(id.to_owned()); }
+
     pub fn closed(&mut self, id: &str) -> bool {
         self.forget(id);
         self.evicting.remove(id)

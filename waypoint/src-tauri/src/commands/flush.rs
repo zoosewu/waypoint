@@ -44,6 +44,10 @@ impl FlushRequests {
         self.0.lock().unwrap().editors.get(label).is_some_and(|editor| editor.token == token)
     }
 
+    pub fn is_ready(&self, label: &str) -> bool {
+        self.0.lock().unwrap().editors.get(label).is_some_and(|editor| editor.ready)
+    }
+
     pub fn loading(&self, label: &str) {
         if let Some(editor) = self.0.lock().unwrap().editors.get_mut(label) { editor.ready = false; }
     }

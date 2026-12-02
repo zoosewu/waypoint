@@ -12,7 +12,7 @@ interface Dependencies {
   getActive(): Promise<Context>;
   list(context: Context): Promise<NoteSummary[]>;
   loadSession(context: string, includeGlobals: boolean): Promise<Session>;
-  suspend(ids: string[], context: Context, preserveSession: boolean, expectedTarget: string): Promise<boolean>;
+  suspend(ids: string[], context: Context, preserveSession: boolean, expectedTarget: string, incomingNote?: string): Promise<boolean>;
   restore(id: string, context: Context): Promise<unknown>;
   publish(snapshot: ListSnapshot): void;
   error(error: unknown): void;
@@ -109,7 +109,8 @@ export function createListController(api: Dependencies) {
         if (!await targetStillCurrent(target)) continue;
         // Prefetch before hiding editors: a failed read leaves the current view intact.
         if (changing && !suspended) {
-          const applied = await api.suspend([...snapshot.openNotes], snapshot.contextId, regionIncomplete, key(target));
+          const incoming = target ? session?.openContextNotes.find(id => !closed.has(id)) : undefined;
+          const applied = await api.suspend([...snapshot.openNotes], snapshot.contextId, regionIncomplete, key(target), incoming);
           if (applied === false) { pending = true; continue; }
           suspended = true;
           snapshot = { ...snapshot, openNotes: [] };
