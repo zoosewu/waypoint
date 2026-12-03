@@ -18,6 +18,7 @@
   const subscriptions = createSubscriptions();
   const controller = createListController({
     getActive: contextApi.getActive,
+    open: windowsApi.openNote,
     list: notesApi.list,
     loadSession: sessionApi.load,
     suspend: windowsApi.suspendNotes,
@@ -124,7 +125,7 @@
     {/if}
     <GlobalSection
       notes={$globalNotes}
-      on:opened={(e) => controller.opened(e.detail.noteId, e.detail.contextId)}
+      openNote={controller.open}
       on:changed={reloadLists}
     />
     <div class="divider"></div>
@@ -132,7 +133,7 @@
       <ContextSection
         contextId={currentContextId}
         notes={$contextNotes}
-        on:opened={(e) => controller.opened(e.detail.noteId, e.detail.contextId)}
+        openNote={controller.open}
         on:changed={reloadLists}
       />
     {/if}

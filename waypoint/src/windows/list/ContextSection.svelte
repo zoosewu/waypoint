@@ -9,6 +9,7 @@
   import { closeOnOutsideClick } from "../../lib/closeOnOutsideClick";
 
   export let contextId: string;
+  export let openNote: (id: string, context: string | null) => Promise<void>;
   export let notes: NoteSummary[] = [];
 
   const dispatch = createEventDispatcher();
@@ -113,10 +114,6 @@
     });
   }
 
-  function handleOpened(e: CustomEvent) {
-    dispatch("opened", e.detail);
-  }
-
   async function onDrop(e: CustomEvent<{ sourceId: string; targetId: string }>) {
     if (busy) return;
     const { sourceId, targetId } = e.detail;
@@ -138,7 +135,7 @@
   {#each notes as note (note.id)}
     <NoteItem
       {note}
-      on:opened={handleOpened}
+      {openNote}
       on:changed={() => dispatch("changed")}
       on:drop={onDrop}
     />

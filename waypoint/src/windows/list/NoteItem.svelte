@@ -1,11 +1,12 @@
 <script lang="ts">
   import ConfirmDialog from "../ConfirmDialog.svelte";
   import type { NoteSummary } from "../../lib/types";
-  import { windows, notes as notesApi, context as contextApi } from "../../lib/api";
+  import { notes as notesApi, context as contextApi } from "../../lib/api";
   import { createEventDispatcher } from "svelte";
   import { errorMessage } from "../../lib/errors";
   import { closeOnOutsideClick } from "../../lib/closeOnOutsideClick";
 
+  export let openNote: (id: string, context: string | null) => Promise<void>;
   export let note: NoteSummary;
   // 保留 prop 相容性，不產生反藍
   export let isOpen: boolean = false;
@@ -13,7 +14,6 @@
   void isOpen;
 
   const dispatch = createEventDispatcher<{
-    opened: { noteId: string; contextId: string | null };
     changed: void;
     drop: { sourceId: string; targetId: string };
   }>();
@@ -46,8 +46,7 @@
     if (renaming) return;
     await perform("開啟", async () => {
       const { id, contextId } = note;
-      await windows.openNote(id, contextId);
-      dispatch("opened", { noteId: id, contextId });
+      await openNote(id, contextId);
     });
   }
 

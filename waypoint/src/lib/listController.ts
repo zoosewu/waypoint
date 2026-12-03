@@ -10,6 +10,7 @@ export interface ListSnapshot {
 }
 interface Dependencies {
   getActive(): Promise<Context>;
+  open(id: string, context: Context): Promise<void>;
   list(context: Context): Promise<NoteSummary[]>;
   loadSession(context: string, includeGlobals: boolean): Promise<Session>;
   suspend(ids: string[], context: Context, preserveSession: boolean, expectedTarget: string, incomingNote?: string): Promise<boolean | string>;
@@ -45,6 +46,7 @@ export function createListController(api: Dependencies) {
   let pending = false;
   let running: Promise<void> | undefined;
   const closed = new Set<string>();
+  const pendingOpens = new Map<string, symbol>();
   let pendingTitles: Map<Context, Map<string, string>> | undefined;
   const renamed = new Map<string, string>();
   let renameRevision = 0;
@@ -203,6 +205,7 @@ export function createListController(api: Dependencies) {
     },
     pause() {
       paused = true;
+      pendingOpens.clear();
       handoff = undefined;
       revision++;
       lastPauseRevision = revision;
@@ -258,7 +261,7 @@ export function createListController(api: Dependencies) {
           };
         }
       }
-      for (const id of noteIds) { closed.add(id); pendingTitles?.get(contextId)?.delete(id); }
+      for (const id of noteIds) { pendingOpens.delete(id); closed.add(id); pendingTitles?.get(contextId)?.delete(id); }
       const removed = new Set(noteIds);
       snapshot = { ...snapshot,
         notes: snapshot.notes.filter(note => !removed.has(note.id) && (!fresh || note.contextId !== contextId)),
@@ -267,13 +270,23 @@ export function createListController(api: Dependencies) {
       publish();
       return request({ reload: true });
     },
-    opened(id: string, context: Context) {
+    async open(id: string, context: Context) {
+      if (disposed || paused) return;
+      const request = Symbol();
+      pendingOpens.set(id, request);
+      try {
+        await api.open(id, context);
+        if (pendingOpens.get(id) !== request) return;
+      } finally {
+        if (pendingOpens.get(id) === request) pendingOpens.delete(id);
+      }
       if (context !== null && (renamed.get(context) ?? context) !== snapshot.contextId) return;
       closed.delete(id);
       recordOpen(id, context === null ? "openGlobals" : "openNotes");
       publish();
     },
     closed(id: string) {
+      pendingOpens.delete(id);
       closed.add(id);
       const regional = snapshot.openNotes.includes(id);
       const global = snapshot.openGlobals.includes(id);
@@ -285,6 +298,6 @@ export function createListController(api: Dependencies) {
       };
       publish();
     },
-    dispose() { disposed = true; revision++; pending = false; },
+    dispose() { pendingOpens.clear(); disposed = true; revision++; pending = false; },
   };
 }

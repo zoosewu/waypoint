@@ -11,6 +11,7 @@ function setup() {
   let active: string | null = "a";
   const snapshots: ListSnapshot[] = [];
   const api = {
+    open: vi.fn(async (_id: string, _context: string | null) => {}),
     getActive: vi.fn(async () => active),
     list: vi.fn(async (context: string | null): Promise<NoteSummary[]> => [{ id: context ?? "global", contextId: context, title: context ?? "Global" }]),
     loadSession: vi.fn(async (context: string, includeGlobals: boolean) => ({ openContextNotes: [`local-${context}`], openGlobalNotes: includeGlobals ? ["global"] : [] })),
@@ -83,12 +84,31 @@ describe("list coordination", () => {
     controller.closed("local-a");
     setActive("b");
     await controller.request();
-    controller.opened("local-a", "a");
+    await controller.open("local-a", "a");
     api.restore.mockClear();
     setActive("a");
     await controller.request();
     expect(api.restore).not.toHaveBeenCalledWith("local-a", "a");
     expect(snapshots.at(-1)?.openNotes).toEqual([]);
+  });
+
+  it.each(["close", "collapse"] as const)("ignores a late manual open after %s", async action => {
+    const { api, controller, snapshots } = setup();
+    await controller.shown();
+    const reply = deferred<void>();
+    api.open.mockImplementationOnce(() => reply.promise);
+    const opening = controller.open("manual", null);
+    if (action === "collapse") {
+      controller.pause();
+      await controller.shown();
+    } else {
+      controller.closed("manual");
+    }
+    reply.resolve();
+    await opening;
+    expect(snapshots.at(-1)?.openGlobals).not.toContain("manual");
+    await controller.open("manual", null);
+    expect(snapshots.at(-1)?.openGlobals).toContain("manual");
   });
 
   it("keeps unchanged lists stable across refreshes and publishes reordered notes", async () => {
@@ -112,12 +132,12 @@ describe("list coordination", () => {
     setActive("b");
     await controller.request();
     api.publish.mockClear();
-    controller.opened("manual-a", "a");
+    await controller.open("manual-a", "a");
     expect(api.publish).not.toHaveBeenCalled();
     setActive("renamed-b");
     await controller.renamed("b", "renamed-b");
-    controller.opened("manual-b", "b");
-    controller.opened("manual-global", null);
+    await controller.open("manual-b", "b");
+    await controller.open("manual-global", null);
     expect(snapshots.at(-1)?.openGlobals).toContain("manual-global");
     setActive("c");
     await controller.request();
@@ -139,14 +159,14 @@ describe("list coordination", () => {
     await controller.request();
     expect(api.restore).not.toHaveBeenCalledWith("local-b", "b");
     expect(snapshots.at(-1)!.openGlobals).toBe(globals);
-    controller.opened("local-b", "b");
+    await controller.open("local-b", "b");
     expect(snapshots.at(-1)!.openNotes).toEqual(["local-b"]);
   });
 
   it("keeps one open entry when a manual open finishes during restoration", async () => {
     const { api, controller, snapshots } = setup();
     api.restore.mockImplementation(async (id, context) => {
-      controller.opened(id, context);
+      await controller.open(id, context);
       return true;
     });
     await controller.shown();
