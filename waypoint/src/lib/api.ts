@@ -74,7 +74,7 @@ export const windows = {
   closeNote: (noteId: string, instance?: string) =>
     invoke<void>("cmd_close_note_window", { noteId, instance }),
   suspendNotes: (noteIds: string[], sourceContext: string | null, preserveSession: boolean, expectedTarget: string, incomingNote?: string) =>
-    invoke<boolean>("cmd_suspend_note_windows", { noteIds, sourceContext, preserveSession, expectedTarget, incomingNote }),
+    invoke<boolean | string>("cmd_suspend_note_windows", { noteIds, sourceContext, preserveSession, expectedTarget, incomingNote }),
   acknowledgeFlush: (requestId: string, error: string | null) =>
     invoke<void>("cmd_ack_note_flush", { requestId, error }),
   openSettings: () => invoke<void>("cmd_open_settings"),

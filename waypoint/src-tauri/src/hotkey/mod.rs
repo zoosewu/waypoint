@@ -460,8 +460,16 @@ impl Drop for StagedNote {
     }
 }
 
+// Preserve the boolean response for callers that only suspend windows.
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+pub enum SuspendResult {
+    Applied(bool),
+    Shown(String),
+}
+
 #[tauri::command]
-pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, source_context: Option<String>, preserve_session: Option<bool>, expected_target: Option<String>, incoming_note: Option<String>) -> Result<bool, String> {
+pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, source_context: Option<String>, preserve_session: Option<bool>, expected_target: Option<String>, incoming_note: Option<String>) -> Result<SuspendResult, String> {
     let state = app.state::<AppState>();
     let still_current = || -> Result<bool, String> {
         if !state.active_mode.load(Ordering::SeqCst) { return Err("Waypoint 已收起，取消切換。".into()); }
@@ -472,14 +480,14 @@ pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, sou
     // Older callers use an empty, context-free request as a full save barrier.
     if expected_target.is_none() && source_context.is_none() && note_ids.is_empty() {
         crate::commands::flush::flush_notes(&app).await?;
-        return still_current();
+        return still_current().map(SuspendResult::Applied);
     }
     let explicit: HashSet<_> = note_ids.into_iter().collect();
     let mut saved = HashSet::new();
     let mut staged = None;
     let mut prepared = false;
     let targets = loop {
-        if !still_current()? { return Ok(false); }
+        if !still_current()? { return Ok(SuspendResult::Applied(false)); }
         let candidates: BTreeMap<_, _> = {
             let _access = crate::storage::context_access::read();
             let source = state.resolve_context(source_context.as_deref());
@@ -504,7 +512,7 @@ pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, sou
                     staged = Some(StagedNote { app: app.clone(), id: id.to_owned(), newly_created: !existed });
                     let deadline = Instant::now() + Duration::from_secs(10);
                     while !app.state::<crate::commands::flush::FlushRequests>().is_ready(&label) {
-                        if !still_current()? { return Ok(false); }
+                        if !still_current()? { return Ok(SuspendResult::Applied(false)); }
                         if app.get_webview_window(&label).is_none() { staged = None; break; }
                         if Instant::now() >= deadline { return Err("新筆記尚未就緒，請重試切換。".into()); }
                         tokio::time::sleep(Duration::from_millis(16)).await;
@@ -518,19 +526,21 @@ pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, sou
         let pending: HashSet<_> = targets.keys().cloned().chain(evictions).filter(|id| !saved.contains(id)).collect();
         if pending.is_empty() { break targets; }
         let result = crate::commands::flush::flush_note_ids(&app, &pending).await;
-        if !still_current()? { return Ok(false); }
+        if !still_current()? { return Ok(SuspendResult::Applied(false)); }
         result?;
         saved.extend(pending);
     };
     if preserve_session != Some(true) && (source_context.is_some() || expected_target.is_some()) {
         crate::session_capture::save_visible(&app, Some(source_context.as_deref().unwrap_or("_global_only_"))).map_err(|error| error.to_string())?;
     }
-    if !still_current()? { return Ok(false); }
+    if !still_current()? { return Ok(SuspendResult::Applied(false)); }
+    let mut result = SuspendResult::Applied(true);
     if let (Some(next), Some(context)) = (staged.as_mut(), expected_target.as_deref()) {
         if cmd_restore_note_window(app.clone(), next.id.clone(), Some(context.to_owned())).await? {
             next.newly_created = false;
+            result = SuspendResult::Shown(next.id.clone());
         } else if !still_current()? {
-            return Ok(false);
+            return Ok(SuspendResult::Applied(false));
         }
     }
     if !targets.is_empty() {
@@ -539,7 +549,7 @@ pub async fn cmd_suspend_note_windows(app: AppHandle, note_ids: Vec<String>, sou
         }
         crate::taskbar::schedule_taskbar_refresh(&app);
     }
-    Ok(true)
+    Ok(result)
 }
 
 fn suspend_saved_note(app: &AppHandle, id: String, context: String, saved: &HashSet<String>) -> Result<(), String> {

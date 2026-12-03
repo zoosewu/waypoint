@@ -12,7 +12,7 @@ interface Dependencies {
   getActive(): Promise<Context>;
   list(context: Context): Promise<NoteSummary[]>;
   loadSession(context: string, includeGlobals: boolean): Promise<Session>;
-  suspend(ids: string[], context: Context, preserveSession: boolean, expectedTarget: string, incomingNote?: string): Promise<boolean>;
+  suspend(ids: string[], context: Context, preserveSession: boolean, expectedTarget: string, incomingNote?: string): Promise<boolean | string>;
   restore(id: string, context: Context): Promise<unknown>;
   publish(snapshot: ListSnapshot): void;
   error(error: unknown): void;
@@ -32,6 +32,8 @@ export function createListController(api: Dependencies) {
   let snapshot: ListSnapshot = { contextId: null, globals: [], notes: [], openGlobals: [], openNotes: [] };
   let initialized = false;
   let suspended = false;
+  // Native may show the first destination note before a newer request wins.
+  let handoff: { context: string; id: string } | undefined;
   let restoreRegion = false;
   let regionIncomplete = false;
   let restoreGlobals = false;
@@ -108,10 +110,14 @@ export function createListController(api: Dependencies) {
         ]);
         if (!await targetStillCurrent(target)) continue;
         // Prefetch before hiding editors: a failed read leaves the current view intact.
-        if (changing && !suspended) {
+        const source = handoff ? renamed.get(handoff.context) ?? handoff.context : snapshot.contextId;
+        if (handoff ? source !== target : changing && !suspended) {
           const incoming = target ? session?.openContextNotes.find(id => !closed.has(id)) : undefined;
-          const applied = await api.suspend([...snapshot.openNotes], snapshot.contextId, regionIncomplete, key(target), incoming);
+          const sourceNotes = handoff ? [handoff.id] : [...snapshot.openNotes];
+          const applied = await api.suspend(sourceNotes, source, handoff !== undefined || regionIncomplete, key(target), incoming);
           if (applied === false) { pending = true; continue; }
+          if (disposed || version <= lastPauseRevision) continue;
+          handoff = typeof applied === "string" && target !== null ? { context: target, id: applied } : undefined;
           suspended = true;
           snapshot = { ...snapshot, openNotes: [] };
           if (!await targetStillCurrent(target)) continue;
@@ -135,6 +141,8 @@ export function createListController(api: Dependencies) {
           globals: globals ? reuseUnchangedList(snapshot.globals, patch(globals, null)) : snapshot.globals,
           notes: changing ? nextNotes : reuseUnchangedList(snapshot.notes, nextNotes),
         };
+        if (handoff && !closed.has(handoff.id)) recordOpen(handoff.id, "openNotes");
+        handoff = undefined;
         pendingTitles = undefined;
         initialized = true;
         suspended = false;
@@ -195,6 +203,7 @@ export function createListController(api: Dependencies) {
     },
     pause() {
       paused = true;
+      handoff = undefined;
       revision++;
       lastPauseRevision = revision;
       pending = false;

@@ -14,7 +14,7 @@ function setup() {
     getActive: vi.fn(async () => active),
     list: vi.fn(async (context: string | null): Promise<NoteSummary[]> => [{ id: context ?? "global", contextId: context, title: context ?? "Global" }]),
     loadSession: vi.fn(async (context: string, includeGlobals: boolean) => ({ openContextNotes: [`local-${context}`], openGlobalNotes: includeGlobals ? ["global"] : [] })),
-    suspend: vi.fn(async (..._args: unknown[]) => true),
+    suspend: vi.fn(async (..._args: unknown[]): Promise<boolean | string> => true),
     restore: vi.fn(async (_id: string, _context: string | null) => true),
     publish: vi.fn((snapshot: ListSnapshot) => { snapshots.push(snapshot); }),
     error: vi.fn(), settled: vi.fn(),
@@ -24,6 +24,46 @@ function setup() {
 }
 
 describe("list coordination", () => {
+  it("restores only the remaining notes after native shows the first one", async () => {
+    const { api, controller, setActive, snapshots } = setup();
+    await controller.shown();
+    api.restore.mockClear();
+    api.loadSession.mockResolvedValue({ openContextNotes: ["one", "two"], openGlobalNotes: [] });
+    api.suspend.mockResolvedValueOnce("one");
+    setActive("b");
+    await controller.request();
+    expect(api.restore.mock.calls).toEqual([["two", "b"]]);
+    expect(snapshots.at(-1)?.openNotes).toEqual(["one", "two"]);
+  });
+
+  it("suspends the intermediate visible note when focus returns before the native reply", async () => {
+    const { api, controller, setActive, snapshots } = setup();
+    await controller.shown();
+    api.suspend.mockImplementationOnce(async () => {
+      setActive("a");
+      void controller.request();
+      return "local-b";
+    });
+    setActive("b");
+    await controller.request();
+    expect(api.suspend).toHaveBeenLastCalledWith(["local-b"], "b", true, "a", "local-a");
+    expect(snapshots.at(-1)?.openNotes).toEqual(["local-a"]);
+  });
+
+  it("honors a close received before the native handoff reply", async () => {
+    const { api, controller, setActive, snapshots } = setup();
+    await controller.shown();
+    api.restore.mockClear();
+    api.suspend.mockImplementationOnce(async () => {
+      controller.closed("local-b");
+      return "local-b";
+    });
+    setActive("b");
+    await controller.request();
+    expect(api.restore).not.toHaveBeenCalled();
+    expect(snapshots.at(-1)?.openNotes).toEqual([]);
+  });
+
   it("selects a still-open destination note and skips an empty destination", async () => {
     const { api, controller, setActive } = setup();
     await controller.shown();
