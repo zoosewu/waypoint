@@ -28,7 +28,7 @@ test('settings window 透明文字 toggle 預設 ON 並可切換', async ({ page
       convertFileSrc: (s: string) => s,
     };
   });
-  await page.goto('http://localhost:4173/#view=settings');
+  await page.goto('/#view=settings');
   await page.waitForLoadState('networkidle');
   const toggle = page.locator('input[data-testid="transparent-includes-text"]');
   await toggle.waitFor({ state: 'attached' });

@@ -53,28 +53,28 @@ async function clickTitlebarAndAssertLabel(page: Page, expectedLabel: string) {
 
 test("ListWindow titlebar mousedown 觸發 cmd_start_dragging(list)", async ({ page }) => {
   await mockInvokeTracker(page, "list");
-  await page.goto("http://localhost:4173/#view=list");
+  await page.goto("/#view=list");
   await page.waitForTimeout(800);
   await clickTitlebarAndAssertLabel(page, "list");
 });
 
 test("SettingsWindow titlebar mousedown 觸發 cmd_start_dragging(settings)", async ({ page }) => {
   await mockInvokeTracker(page, "settings");
-  await page.goto("http://localhost:4173/#view=settings");
+  await page.goto("/#view=settings");
   await page.waitForTimeout(800);
   await clickTitlebarAndAssertLabel(page, "settings");
 });
 
 test("HelpWindow titlebar mousedown 觸發 cmd_start_dragging(help)", async ({ page }) => {
   await mockInvokeTracker(page, "help");
-  await page.goto("http://localhost:4173/#view=help");
+  await page.goto("/#view=help");
   await page.waitForTimeout(800);
   await clickTitlebarAndAssertLabel(page, "help");
 });
 
 test("NoteWindow titlebar mousedown 觸發 cmd_start_dragging(note-test-id)", async ({ page }) => {
   await mockInvokeTracker(page, "note-test-id", true);
-  await page.goto("http://localhost:4173/#view=note&noteId=test-id");
+  await page.goto("/#view=note&noteId=test-id");
   await page.waitForTimeout(2000);
   await clickTitlebarAndAssertLabel(page, "note-test-id");
 });

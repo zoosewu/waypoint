@@ -28,7 +28,7 @@ async function mockNote(page: Page) {
 
 test('右鍵 editor 區會顯示 ContextMenu，含 4 項', async ({ page }) => {
   await mockNote(page);
-  await page.goto('http://localhost:4173/#view=note&noteId=x');
+  await page.goto('/#view=note&noteId=x');
   await page.waitForLoadState('networkidle');
   await page.locator('.editor-area').click({ button: 'right' });
   await expect(page.locator('.context-menu')).toBeVisible();
@@ -40,7 +40,7 @@ test('右鍵 editor 區會顯示 ContextMenu，含 4 項', async ({ page }) => {
 
 test('字體大小 stepper + 會 dispatch save_note_settings', async ({ page }) => {
   await mockNote(page);
-  await page.goto('http://localhost:4173/#view=note&noteId=x');
+  await page.goto('/#view=note&noteId=x');
   await page.waitForLoadState('networkidle');
   await page.locator('.editor-area').click({ button: 'right' });
   await page.locator('.context-menu [data-mi="font-size"] [data-act="inc"]').click();
@@ -50,7 +50,7 @@ test('字體大小 stepper + 會 dispatch save_note_settings', async ({ page }) 
 
 test('刪除此筆記會走 ConfirmDialog → delete_note', async ({ page }) => {
   await mockNote(page);
-  await page.goto('http://localhost:4173/#view=note&noteId=x');
+  await page.goto('/#view=note&noteId=x');
   await page.waitForLoadState('networkidle');
   await page.locator('.editor-area').click({ button: 'right' });
   await page.locator('.context-menu [data-mi="delete"]').click();
@@ -62,7 +62,7 @@ test('刪除此筆記會走 ConfirmDialog → delete_note', async ({ page }) => 
 
 test('Escape 關閉 ContextMenu', async ({ page }) => {
   await mockNote(page);
-  await page.goto('http://localhost:4173/#view=note&noteId=x');
+  await page.goto('/#view=note&noteId=x');
   await page.waitForLoadState('networkidle');
   await page.locator('.editor-area').click({ button: 'right' });
   await expect(page.locator('.context-menu')).toBeVisible();

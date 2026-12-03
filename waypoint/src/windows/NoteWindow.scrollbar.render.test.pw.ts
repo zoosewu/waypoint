@@ -22,7 +22,7 @@ async function mockNote(page: Page) {
 test('筆記 editor scrollbar 視覺寬度為 0', async ({ page }) => {
   await mockNote(page);
   await page.setViewportSize({ width: 320, height: 200 });
-  await page.goto('http://localhost:4173/#view=note&noteId=x');
+  await page.goto('/#view=note&noteId=x');
   await page.waitForLoadState('networkidle');
   const result = await page.evaluate(() => {
     const el = document.querySelector('.editor-wrap') as HTMLElement;
@@ -34,7 +34,7 @@ test('筆記 editor scrollbar 視覺寬度為 0', async ({ page }) => {
 test('筆記內容 scrollHeight > clientHeight（仍可滾）', async ({ page }) => {
   await mockNote(page);
   await page.setViewportSize({ width: 320, height: 200 });
-  await page.goto('http://localhost:4173/#view=note&noteId=x');
+  await page.goto('/#view=note&noteId=x');
   await page.waitForLoadState('networkidle');
   const overflowing = await page.evaluate(() => {
     const el = document.querySelector('.editor-wrap') as HTMLElement;

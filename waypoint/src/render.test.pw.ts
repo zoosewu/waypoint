@@ -57,7 +57,7 @@ async function mockTauriWithNote(page: Page) {
 
 test("body 背景不是白色（JS 載入前防白屏）", async ({ page }) => {
   await mockTauriApis(page);
-  await page.goto("http://localhost:4173/#view=help");
+  await page.goto("/#view=help");
 
   const bgColor = await page.evaluate(() =>
     window.getComputedStyle(document.body).backgroundColor
@@ -71,7 +71,7 @@ test("body 背景不是白色（JS 載入前防白屏）", async ({ page }) => {
 test.describe("使用說明視窗", () => {
   test("顯示說明標題與內容", async ({ page }) => {
     await mockTauriApis(page, "help");
-    await page.goto("http://localhost:4173/#view=help");
+    await page.goto("/#view=help");
     await expect(page.locator("text=Waypoint — 使用說明")).toBeVisible({ timeout: 5000 });
     await expect(page.locator("h2", { hasText: "快捷鍵" })).toBeVisible({ timeout: 5000 });
     await expect(page.locator("h2", { hasText: "全域筆記 vs 區域筆記" })).toBeVisible({ timeout: 5000 });
@@ -79,7 +79,7 @@ test.describe("使用說明視窗", () => {
 
   test("✕ 關閉按鈕存在且可點擊", async ({ page }) => {
     await mockTauriApis(page, "help");
-    await page.goto("http://localhost:4173/#view=help");
+    await page.goto("/#view=help");
     await page.waitForTimeout(800);
 
     const closeBtn = page.locator(".draggable-titlebar button").filter({ hasText: "✕" });
@@ -94,14 +94,14 @@ test.describe("使用說明視窗", () => {
 test.describe("設定視窗", () => {
   test("顯示設定標題與內容", async ({ page }) => {
     await mockTauriApis(page, "settings");
-    await page.goto("http://localhost:4173/#view=settings");
+    await page.goto("/#view=settings");
     await expect(page.locator("text=Waypoint — 設定")).toBeVisible({ timeout: 5000 });
     await expect(page.locator("text=全域快捷鍵")).toBeVisible({ timeout: 5000 });
   });
 
   test("✕ 關閉按鈕存在且可點擊", async ({ page }) => {
     await mockTauriApis(page, "settings");
-    await page.goto("http://localhost:4173/#view=settings");
+    await page.goto("/#view=settings");
     await page.waitForTimeout(800);
 
     const closeBtn = page.locator("button.close-btn");
@@ -111,7 +111,7 @@ test.describe("設定視窗", () => {
 
   test("套用按鈕存在（快捷鍵設定）", async ({ page }) => {
     await mockTauriApis(page, "settings");
-    await page.goto("http://localhost:4173/#view=settings");
+    await page.goto("/#view=settings");
     await page.waitForTimeout(800);
 
     // 5.4 之後設定視窗有多個「套用」按鈕（hotkey + passthrough hotkey），改驗至少一個可見
@@ -124,13 +124,13 @@ test.describe("設定視窗", () => {
 test.describe("列表視窗", () => {
   test("顯示 WAYPOINT 標題", async ({ page }) => {
     await mockTauriApis(page, "list");
-    await page.goto("http://localhost:4173/#view=list");
+    await page.goto("/#view=list");
     await expect(page.locator("text=WAYPOINT")).toBeVisible({ timeout: 5000 });
   });
 
   test("使用說明按鈕（?）存在且可點擊", async ({ page }) => {
     await mockTauriApis(page, "list");
-    await page.goto("http://localhost:4173/#view=list");
+    await page.goto("/#view=list");
     await page.waitForTimeout(800);
 
     const helpBtn = page.locator("button[title='使用說明']");
@@ -140,7 +140,7 @@ test.describe("列表視窗", () => {
 
   test("設定按鈕（⚙）存在且可點擊", async ({ page }) => {
     await mockTauriApis(page, "list");
-    await page.goto("http://localhost:4173/#view=list");
+    await page.goto("/#view=list");
     await page.waitForTimeout(800);
 
     const settingsBtn = page.locator("button[title='設定']");
@@ -150,7 +150,7 @@ test.describe("列表視窗", () => {
 
   test("收起全部按鈕（⇊）存在且可點擊", async ({ page }) => {
     await mockTauriApis(page, "list");
-    await page.goto("http://localhost:4173/#view=list");
+    await page.goto("/#view=list");
     await page.waitForTimeout(800);
 
     const collapseBtn = page.locator("button[title='收起全部']");
@@ -160,7 +160,7 @@ test.describe("列表視窗", () => {
 
   test("關閉列表按鈕（✕）存在且可點擊", async ({ page }) => {
     await mockTauriApis(page, "list");
-    await page.goto("http://localhost:4173/#view=list");
+    await page.goto("/#view=list");
     await page.waitForTimeout(800);
 
     const closeBtn = page.locator("button[title='結束 Waypoint']");
@@ -174,13 +174,13 @@ test.describe("列表視窗", () => {
 test.describe("筆記視窗", () => {
   test("顯示筆記標題", async ({ page }) => {
     await mockTauriWithNote(page);
-    await page.goto("http://localhost:4173/#view=note&noteId=test-id");
+    await page.goto("/#view=note&noteId=test-id");
     await expect(page.locator("text=Test Note")).toBeVisible({ timeout: 8000 });
   });
 
   test("⇊ 收起全部並儲存按鈕存在且可點擊（R11）", async ({ page }) => {
     await mockTauriWithNote(page);
-    await page.goto("http://localhost:4173/#view=note&noteId=test-id");
+    await page.goto("/#view=note&noteId=test-id");
     await page.waitForTimeout(2000);
 
     const btn = page.locator(".titlebar-buttons button[title='收起全部並儲存']");
@@ -191,7 +191,7 @@ test.describe("筆記視窗", () => {
 
   test("最小化按鈕已移除（R10）", async ({ page }) => {
     await mockTauriWithNote(page);
-    await page.goto("http://localhost:4173/#view=note&noteId=test-id");
+    await page.goto("/#view=note&noteId=test-id");
     await page.waitForTimeout(2000);
 
     const minBtn = page.locator(".titlebar-buttons button[title='最小化']");
@@ -200,7 +200,7 @@ test.describe("筆記視窗", () => {
 
   test("關閉按鈕（✕）存在且可點擊", async ({ page }) => {
     await mockTauriWithNote(page);
-    await page.goto("http://localhost:4173/#view=note&noteId=test-id");
+    await page.goto("/#view=note&noteId=test-id");
     await page.waitForTimeout(2000);
 
     const closeBtn = page.locator("button[title='儲存並關閉']");
@@ -213,7 +213,7 @@ test.describe("筆記視窗", () => {
 
   test("透明度 slider 內嵌於 titlebar，100% 時 thumb 對齊右邊界（R6）", async ({ page }) => {
     await mockTauriWithNote(page);
-    await page.goto("http://localhost:4173/#view=note&noteId=test-id");
+    await page.goto("/#view=note&noteId=test-id");
     await page.waitForTimeout(2000);
 
     // Style B：slider 已移入 titlebar 內，與標題、視窗按鈕同列

@@ -20,7 +20,7 @@ async function mockNote(page: Page, contextId: string | null, title: string) {
 
 test('全域筆記 titlebar 顯示標題 + GlobeIcon', async ({ page }) => {
   await mockNote(page, null, '1122');
-  await page.goto('http://localhost:4173/#view=note&noteId=x');
+  await page.goto('/#view=note&noteId=x');
   await page.waitForLoadState('networkidle');
   const title = page.locator('.note-title');
   await expect(title).toContainText('1122');
@@ -29,7 +29,7 @@ test('全域筆記 titlebar 顯示標題 + GlobeIcon', async ({ page }) => {
 
 test('區域筆記 titlebar 只顯示標題，無 GlobeIcon、無 dash', async ({ page }) => {
   await mockNote(page, 'edge', '我是誰');
-  await page.goto('http://localhost:4173/#view=note&noteId=x&contextId=edge');
+  await page.goto('/#view=note&noteId=x&contextId=edge');
   await page.waitForLoadState('networkidle');
   const title = page.locator('.note-title');
   const text = (await title.textContent())?.trim() ?? '';
@@ -39,7 +39,7 @@ test('區域筆記 titlebar 只顯示標題，無 GlobeIcon、無 dash', async (
 
 test('NoteWindow 不再顯示 .statusbar', async ({ page }) => {
   await mockNote(page, null, 'T');
-  await page.goto('http://localhost:4173/#view=note&noteId=x');
+  await page.goto('/#view=note&noteId=x');
   await page.waitForLoadState('networkidle');
   await expect(page.locator('.statusbar')).toHaveCount(0);
 });

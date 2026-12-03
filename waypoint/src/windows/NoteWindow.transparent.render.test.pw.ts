@@ -32,7 +32,7 @@ async function mockNoteWithOpacity(page: Page, opacity: number, transparentInclu
 
 test('note window body 同步加上 note-view class（防白屏）', async ({ page }) => {
   await mockNoteWithOpacity(page, 1);
-  await page.goto('http://localhost:4173/#view=note&noteId=test-id');
+  await page.goto('/#view=note&noteId=test-id');
   await page.waitForLoadState('networkidle');
   const hasClass = await page.evaluate(() => document.body.classList.contains('note-view'));
   expect(hasClass).toBe(true);
@@ -40,7 +40,7 @@ test('note window body 同步加上 note-view class（防白屏）', async ({ pa
 
 test('note-window inline style opacity 跟著 settings.opacity', async ({ page }) => {
   await mockNoteWithOpacity(page, 0.3);
-  await page.goto('http://localhost:4173/#view=note&noteId=test-id');
+  await page.goto('/#view=note&noteId=test-id');
   await page.waitForLoadState('networkidle');
   const noteWindow = page.locator('.note-window');
   await expect(noteWindow).toBeVisible({ timeout: 5000 });
@@ -52,7 +52,7 @@ test('note-window inline style opacity 跟著 settings.opacity', async ({ page }
 
 test('opacity slider 位於 titlebar 內部（在 .draggable-titlebar 之內）', async ({ page }) => {
   await mockNoteWithOpacity(page, 1);
-  await page.goto('http://localhost:4173/#view=note&noteId=test-id');
+  await page.goto('/#view=note&noteId=test-id');
   await page.waitForLoadState('networkidle');
   const sliderInTitlebar = page.locator('.draggable-titlebar .opacity-bar .slider');
   await expect(sliderInTitlebar).toBeVisible({ timeout: 5000 });
@@ -68,7 +68,7 @@ test('list window body 不會被加上 note-view class', async ({ page }) => {
       convertFileSrc: (s: string) => s,
     };
   });
-  await page.goto('http://localhost:4173/#view=list');
+  await page.goto('/#view=list');
   await page.waitForLoadState('networkidle');
   const hasClass = await page.evaluate(() => document.body.classList.contains('note-view'));
   expect(hasClass).toBe(false);
@@ -94,7 +94,7 @@ test('translucent-text=false 時 .note-window opacity===1，背景含 alpha<1', 
     };
   });
 
-  await page.goto('http://localhost:4173/#view=note&noteId=test-id');
+  await page.goto('/#view=note&noteId=test-id');
   await page.waitForLoadState('networkidle');
   const noteWindow = page.locator('.note-window');
   await noteWindow.waitFor({ state: 'visible' });
