@@ -247,7 +247,7 @@ async function measureCachedSwitches(page, context, command, data) {
       } while (true);
       expect(response).toMatch(/^PIXEL \d+ \d+ \d+ \d+ \d+ \d+$/);
       const [, gaps, reversals, gapTicks, interval, arrived, frequency] = response.split(' ').map(Number);
-      if (i >= 4) samples.push({
+      samples.push({
         target, gaps, reversals, gapMs: gapTicks * 1000 / frequency,
         firstDestinationMs: arrived * 1000 / frequency, largestPollMs: interval * 1000 / frequency,
       });
@@ -303,6 +303,8 @@ async function measureCachedSwitches(page, context, command, data) {
   if (pixels) {
     await writeFile(path.join(data, 'switch-pixels.json'), JSON.stringify(samples, null, 2));
     console.log(`Pixel samples: ${samples.length}, switches with gaps: ${samples.filter(s => s.gaps).length}, switches with reversals: ${samples.filter(s => s.reversals).length}, largest sampling interval: ${Math.max(...samples.map(s => s.largestPollMs)).toFixed(1)} ms, external interruptions: ${externalInterruptions}`);
+    expect(samples.filter(sample => sample.gaps || sample.reversals),
+      'Each sampled switch should go directly from the source note to the destination note').toEqual([]);
     return;
   }
   await writeFile(path.join(data, 'switch-timings.json'), JSON.stringify(samples, null, 2));
