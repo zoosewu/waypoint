@@ -1,0 +1,6 @@
+job_id=144989826937
+job_name=mac
+head_sha=de36012b6208b16b98339d0507159f6f13a61050
+run_id=47317982517
+run_attempt=1
+size=26
