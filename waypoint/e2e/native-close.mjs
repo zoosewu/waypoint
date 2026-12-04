@@ -419,27 +419,49 @@ async function verifyForeground(page, context, appPid, readLogs, data) {
     await command('a', 'FOCUSED');
     console.log('PASS: switching preserves minimization and external focus; explicit open restores the same editor and bounds');
     await list.evaluate(() => {
-      const send = window.chrome.webview.postMessage.bind(window.chrome.webview);
-      const callbacks = window.__TAURI_INTERNALS__.callbacks;
+      const internals = window.__TAURI_INTERNALS__;
+      const command = 'cmd_suspend_note_windows';
+      const endpoint = internals.convertFileSrc(command, 'ipc');
+      const fetch = window.fetch.bind(window);
       window.__switchResults = [];
+      window.fetch = async (...args) => {
+        const response = await fetch(...args);
+        if (args[0] === endpoint && response.headers.get('Tauri-Response') === 'ok') {
+          window.__switchResults.push(await response.clone().json());
+        }
+        return response;
+      };
+      // WebView2 can also fall back to the message channel.
+      const send = window.chrome.webview.postMessage.bind(window.chrome.webview);
       window.chrome.webview.postMessage = message => {
         const request = typeof message === 'string' ? JSON.parse(message) : message;
-        if (request.cmd === 'cmd_suspend_note_windows') {
-          const original = callbacks.get(request.callback);
-          callbacks.set(request.callback, result => {
+        if (request.cmd === command) {
+          const original = internals.callbacks.get(request.callback);
+          internals.callbacks.set(request.callback, result => {
             window.__switchResults.push(result);
-            original(result);
+            return original(result);
           });
         }
         return send(message);
       };
     });
     await regionalPage.evaluate(() => {
+      const command = 'cmd_ack_note_flush';
+      const endpoint = window.__TAURI_INTERNALS__.convertFileSrc(command, 'ipc');
+      const fetch = window.fetch.bind(window);
       const send = window.chrome.webview.postMessage.bind(window.chrome.webview);
+      const hold = deliver => new Promise(resolve => {
+        window.__releaseSwitchAck = () => {
+          window.fetch = fetch;
+          window.chrome.webview.postMessage = send;
+          resolve(deliver());
+        };
+      });
+      window.fetch = (...args) => args[0] === endpoint ? hold(() => fetch(...args)) : fetch(...args);
       window.chrome.webview.postMessage = message => {
         const payload = typeof message === 'string' ? JSON.parse(message) : message;
-        if (payload.cmd !== 'cmd_ack_note_flush') return send(message);
-        window.__releaseSwitchAck = () => { window.chrome.webview.postMessage = send; send(message); };
+        if (payload.cmd === command) void hold(() => send(message));
+        else send(message);
       };
     });
     await command('b', 'FOCUSED');
