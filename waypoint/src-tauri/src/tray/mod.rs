@@ -48,43 +48,15 @@ pub fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         }
     });
 
-    // Linux/Steam Deck 上 libayatana-appindicator 透過 KSNI / StatusNotifierItem 顯示 tray icon。
-    // Tauri 的 default_window_icon() 是 RGBA bytes，傳給 appindicator 在某些 KDE Plasma 環境
-    // 會出現「圖示透明 / 沒貼上」（v0.2.20 user 回報）。直接讀 flatpak 安裝路徑的 png 比較穩。
-    let tray_icon = {
-        #[cfg(target_os = "linux")]
-        {
-            // Steam Deck KDE Plasma 上 user 回報「tray icon 完全看不到」(v0.2.32)。
-            // 先試多個 size，按 KSNI / StatusNotifierWatcher 偏好挑 24px 以下（panel 高度通常 24）。
-            // 任一成功就用，全失敗才 fallback 到 default_window_icon。
-            let candidates = [
-                "/app/share/icons/hicolor/32x32/apps/io.github.i321i.waypoint.png",
-                "/app/share/icons/hicolor/128x128/apps/io.github.i321i.waypoint.png",
-            ];
-            let mut chosen: Option<tauri::image::Image<'_>> = None;
-            for p in &candidates {
-                match tauri::image::Image::from_path(p) {
-                    Ok(img) => {
-                        crate::write_log_line(&format!("tray icon: loaded {p}"));
-                        chosen = Some(img);
-                        break;
-                    }
-                    Err(e) => crate::write_log_line(&format!("tray icon: {p} load failed: {e}")),
-                }
-            }
-            chosen.unwrap_or_else(|| {
-                crate::write_log_line("tray icon: all flatpak paths failed, fallback default_window_icon");
-                app.default_window_icon().unwrap().clone()
-            })
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            app.default_window_icon().unwrap().clone()
-        }
-    };
+    let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../../icons/tray.png"))?;
+    // Load the installed PNG on Flatpak for KDE panels using StatusNotifierItem.
+    #[cfg(target_os = "linux")]
+    let tray_icon = tauri::image::Image::from_path("/app/share/waypoint/tray.png")
+        .unwrap_or(tray_icon);
 
     TrayIconBuilder::new()
         .icon(tray_icon)
+        .icon_as_template(cfg!(target_os = "macos"))
         .menu(&menu)
         // Windows：左鍵開視窗，右鍵才跑選單
         // Linux/macOS：左鍵保持平台預設（GTK/KDE 通常左鍵顯示選單）

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waypoint · 圖示設計稿</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:var(--foreground,CanvasText);font-family:var(--font-sans,system-ui),sans-serif}main{max-width:880px;margin:auto}header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}header{padding-block:8px 15px;border-bottom:1px solid var(--border,#8886)}h1{font-size:22px;letter-spacing:-.04em;margin:0}small,.sizes{font:12px var(--font-mono,monospace);letter-spacing:.04em}.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0 22px}figure{margin:0;min-width:0}.stage{height:170px;display:grid;place-items:center;isolation:isolate;position:relative;overflow:hidden;border-radius:var(--radius,12px);background-color:#143539;background-image:radial-gradient(#698c8538 1px,transparent 1px);background-size:10px 10px}.stage.b{background-color:#30373b}.stage svg{filter:drop-shadow(0 8px 8px #00151855)}.tag{position:absolute;top:12px;left:14px;color:#dcece4;font:600 12px monospace;border:1px solid #b7d4cc50;border-radius:50%;height:23px;width:23px;display:grid;place-items:center}h2,h3{margin:9px 0 4px;font-size:18px}p{margin:0;font-size:14px;line-height:1.65;color:var(--muted-foreground,inherit)}button{cursor:pointer;font:inherit;color:inherit;background:transparent;border:1px solid var(--border,#8888);padding:5px 12px;border-radius:20px}button[aria-pressed=true]{background:#225657;color:white;border-color:#225657}.rail{margin-top:9px;border-radius:var(--radius,10px);display:flex;align-items:center;gap:18px;padding:14px 18px}.light{background:#e9eeeb;color:#243d40}.dark{background:#222f33;color:#e9f4ed}.rail strong{font-size:13px;min-width:60px}.sizes{display:flex;align-items:center;gap:6px}.sizes span{opacity:.75}footer{margin-top:12px;justify-content:flex-start;font-size:12px;opacity:.8}.swatch{display:inline-block;width:9px;height:9px;border-radius:50%;background:#28c5ca}.gold{background:#ffbf33}.defs{position:absolute;width:0;height:0;overflow:hidden}@media(max-width:480px){.pair{gap:9px}.stage{height:140px}.rail{gap:10px;padding:12px 9px}.rail strong{min-width:0}.sizes{gap:3px}.sizes span{font-size:10px}h1{font-size:18px}}
+</style>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
+<linearGradient id="paper" x2=".75" y2="1"><stop stop-color="#67e5dc"/><stop offset="1" stop-color="#19b2c3"/></linearGradient>
+<symbol id="A" viewBox="0 0 64 64"><path fill="#11777f" d="M13 8h37q5 0 5 6v40q0 5-5 6H16q-7 0-7-7V16q0-6 4-8Z"/><path fill="url(#paper)" d="M16 5h33q5 0 5 5v39l-9 8H16q-7 0-7-7V13q0-8 7-8Z"/><path fill="#087681" d="M45 57v-5q0-3 3-3h6Z"/><path fill="#164e54" opacity=".25" d="M32 5h14v28l-7-5-7 5Z"/><path fill="#ffbf33" d="M31 5h14v25l-7-5-7 5Z"/><path stroke="#167b80" stroke-width="3" stroke-linecap="round" d="M18 38h19m-19 7h13"/></symbol>
+<symbol id="B" viewBox="0 0 64 64"><path fill="#11777f" d="M16 7h33q7 0 7 8v25q0 8-8 8h-6L30 61l-2-13H17q-8 0-8-8V16q0-9 7-9Z"/><path fill="url(#paper)" d="M16 4h32q7 0 7 8v25q0 8-8 8h-6L29 58l-2-13H16q-8 0-8-8V13q0-9 8-9Z"/><circle cx="32" cy="25" r="11" fill="#116a72"/><circle cx="32" cy="25" r="6.5" fill="#ffbf33"/></symbol>
+<symbol id="trayA" viewBox="0 0 16 16"><path fill="currentColor" d="M4 1h3v7l2.5-2L12 8V1h1q1 0 1 2v9l-3 3H4q-2 0-2-2V3q0-2 2-2Z"/></symbol>
+<symbol id="trayB" viewBox="0 0 16 16"><path fill="currentColor" fill-rule="evenodd" d="M4 1h8q2 0 2 2v7q0 2-2 2h-2l-3 4-1-4H4q-2 0-2-2V3q0-2 2-2Zm4 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5Z"/></symbol>
+</defs></svg>
+<main><header><h1>Waypoint <span style="font-weight:400">圖示設計稿</span></h1><small>APP ICON</small></header>
+<div class="pair">
+<figure><div class="stage"><span class="tag">A</span><svg width="112" height="112" aria-label="青色便箋配琥珀色書籤" role="img"><use href="#A"/></svg></div><figcaption><h2>書籤便箋</h2><p>書籤留在頁首，切回工作時接著讀。</p></figcaption></figure>
+<figure><div class="stage b"><span class="tag">B</span><svg width="112" height="112" aria-label="中央有琥珀色航點的便箋" role="img"><use href="#B"/></svg></div><figcaption><h2>航點便箋</h2><p>紙張下緣指向航點，中央亮點標記當前位置。</p></figcaption></figure>
+</div><section><div class="line"><h3>實際尺寸</h3><div role="group" aria-label="選擇預覽方案"><button aria-pressed="true" data-id="A">A 書籤</button> <button aria-pressed="false" data-id="B">B 航點</button></div></div><div id="rails"></div></section>
+<footer><i class="swatch"></i>青色紙面 <i class="swatch gold"></i>琥珀色標記</footer></main>
+<script>
+const rails=document.querySelector('#rails');
+function draw(id){
+  rails.replaceChildren();
+  for(const [theme,label] of [['light','淺色桌面'],['dark','深色桌面']]){
+    const row=document.createElement('div');
+    row.className='rail '+theme;
+    row.innerHTML='<strong>'+label+'</strong>'+[48,32,16].map(size=>{
+      const tray=size===16;
+      return '<div class="sizes"><svg width="'+size+'" height="'+size+'" aria-hidden="true"><use href="#'+(tray?'tray':'')+id+'"/></svg><span>'+size+(tray?' 匣':' px')+'</span></div>';
+    }).join('');
+    rails.append(row);
+  }
+  for(const button of document.querySelectorAll('button')) button.setAttribute('aria-pressed',String(button.dataset.id===id));
+}
+for(const button of document.querySelectorAll('button')) button.onclick=()=>draw(button.dataset.id);
+draw('A');
+</script>
+</html>
