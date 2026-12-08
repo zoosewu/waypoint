@@ -11,6 +11,7 @@ async function open(page: Page, window: "settings" | "list", latest: string) {
       transformCallback(fn: (e: unknown) => void) { callbacks.set(++next, fn); return next; },
       unregisterCallback() {},
       async invoke(cmd: string, args: any) {
+        if (cmd === "plugin:shell|open") (window as any).__openedUrl = args.path;
         if (cmd === "plugin:event|listen" && args.event === "waypoint://update") updateListener = args.handler;
         if (cmd === "update_view") return { ...view };
         if (cmd === "update_preference") {
@@ -29,13 +30,48 @@ async function open(page: Page, window: "settings" | "list", latest: string) {
 }
 
 test("浮動更新橫幅的按鈕順序與略過行為", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 });
   await open(page, "list", "1.3.0");
   const banner = page.getByRole("region", { name: "版本更新" });
   await expect(banner.getByRole("button")).toHaveText(["版本說明", "略過此版本", "更新", "✕"]);
   await expect(banner.getByRole("button", { name: "更新", exact: true })).toHaveClass(/\bprimary\b/);
   await expect(banner).toHaveCSS("position", "fixed");
+  const content = page.locator(".list-body");
+  const before = await content.boundingBox();
+  const box = (await banner.boundingBox())!;
+  expect(box.x + box.width).toBe(304);
+  expect(box.y + box.height).toBe(464);
+  expect(box.x).toBeGreaterThanOrEqual(16);
   await banner.getByRole("button", { name: "略過此版本" }).click();
   await expect(banner).toHaveCount(0);
+  expect(await content.boundingBox()).toEqual(before);
+});
+
+test("作品集依 API 順序顯示、換行並開啟對應連結", async ({ page }) => {
+  const tagline = "示範介紹會隨著卡片寬度自然換行。".repeat(12);
+  const card = { id: "demo", name: "Demo", tagline: { "zh-TW": tagline },
+    platforms: ["windows", "macos", "linux", "unknown", "browser", "vscode", "docker"],
+    screenshots: [], links: { repo: "https://github.com/example/demo" } };
+  await page.route("**/api/v1/projects.json", route => route.fulfill({ json: { projects: [
+    { ...card, id: "waypoint" }, card, { ...card, id: "second", name: "Second", platforms: [] },
+  ] } }));
+  await page.setViewportSize({ width: 360, height: 600 });
+  await open(page, "settings", "1.2.4");
+  await page.getByRole("button", { name: "關於", exact: true }).click();
+  const cards = page.locator(".project");
+  await expect(cards.locator("strong")).toHaveText(["Demo", "Second"]);
+  await expect(cards.first()).toContainText("Windows · macOS · Linux · 瀏覽器 · VS Code · Docker");
+  const intro = cards.first().locator("small").first();
+  await expect(intro).toHaveText(tagline);
+  expect(await intro.evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects().length > 1 && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
+  })).toBe(true);
+  await cards.first().click();
+  expect(await page.evaluate(() => (window as any).__openedUrl)).toBe(card.links.repo);
+  await page.getByRole("button", { name: "查看全部" }).click();
+  expect(await page.evaluate(() => (window as any).__openedUrl)).toBe("https://zoosewu.github.io/apex-code/");
 });
 
 test("修補版僅在關於頁顯示，專案 API 離線仍可操作", async ({ page }) => {

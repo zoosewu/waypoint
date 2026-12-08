@@ -7,13 +7,18 @@
   export let about = false;
   const repo = "https://github.com/zoosewu/waypoint";
   const releases = repo + "/releases";
+  const portfolio = "https://zoosewu.github.io/apex-code/";
+  const platformNames = new Map<string, string>([
+    ["windows", "Windows"], ["macos", "macOS"], ["linux", "Linux"],
+    ["browser", "瀏覽器"], ["vscode", "VS Code"], ["docker", "Docker"],
+  ]);
   type View = {
     revision: number; current: string; latest: string | null; last_check: number;
     auto_check: boolean; skipped: string | null; dismissed: boolean; supported: boolean;
     phase: string; progress: number | null; error: string;
   };
   type Project = { id: string; name: string; tagline?: { "zh-TW"?: string; en?: string };
-    screenshots?: { src?: { "zh-TW"?: string; en?: string } }[]; links?: { repo?: string } };
+    platforms?: string[]; screenshots?: { src?: { "zh-TW"?: string; en?: string } }[]; links?: { repo?: string } };
   let state: View | undefined;
   let projects: Project[] = [];
   let error = "";
@@ -29,13 +34,17 @@
     if (!/^https:\/\//.test(url)) return;
     try { await open(url); } catch (e) { error = String(e); }
   }
-  async function loadProjects(signal: AbortSignal) {
+  async function loadProjects(controller: AbortController) {
+    const timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("https://zoosewu.github.io/apex-code/api/v1/projects.json", { signal });
+      const res = await fetch(portfolio + "api/v1/projects.json", { signal: controller.signal });
       if (!res.ok) return;
       const body = await res.json();
-      if (active) projects = body.projects.filter((p: Project) => p?.id !== "waypoint" && p?.name && p.links?.repo?.startsWith("https://"));
+      if (active && Array.isArray(body?.projects)) projects = body.projects.filter((p: Project) =>
+        typeof p?.id === "string" && p.id !== "waypoint" && typeof p.name === "string" && p.name &&
+        typeof p.links?.repo === "string" && p.links.repo.startsWith("https://"));
     } catch { /* The catalogue is optional when offline. */ }
+    finally { clearTimeout(timeout); }
   }
   onMount(() => {
     const controller = new AbortController();
@@ -47,7 +56,7 @@
       accept(await invoke<View>("update_view"));
     }
     subscribe().catch(e => { if (active && about) error = String(e); });
-    if (about) void loadProjects(controller.signal);
+    if (about) void loadProjects(controller);
     return () => { active = false; off?.(); controller.abort(); };
   });
   function checkedAt(seconds: number) {
@@ -105,11 +114,15 @@
         {/each}
       </nav>
       {#if projects.length}
-        <h2>作者的其他專案</h2>
+        <header class="projects-heading"><h2>作者的其他專案</h2>
+          <button class="link" on:click={() => browse(portfolio)}>查看全部</button></header>
         <div class="projects">{#each projects as project}
+          {@const cover = project.screenshots?.[0]?.src}
+          {@const platforms = Array.isArray(project.platforms) ? project.platforms.map(id => platformNames.get(id)).filter(Boolean).join(" · ") : ""}
           <button class="project" on:click={() => browse(project.links!.repo!)}>
-            {#if project.screenshots?.[0]?.src?.["zh-TW"]}<img src={project.screenshots[0].src["zh-TW"]} alt="" loading="lazy"/>{/if}
-            <span><strong>{project.name}</strong><small>{project.tagline?.["zh-TW"] ?? project.tagline?.en ?? ""}</small></span>
+            {#if cover?.["zh-TW"] || cover?.en}<img src={cover["zh-TW"] ?? cover.en} alt="" loading="lazy"/>{/if}
+            <span><strong>{project.name}</strong><small>{project.tagline?.["zh-TW"] ?? project.tagline?.en ?? ""}</small>
+              {#if platforms}<small>{platforms}</small>{/if}</span>
           </button>
         {/each}</div>
       {/if}
@@ -127,8 +140,12 @@
   .primary { background: var(--accent); color: var(--bg-primary); font-weight: bold; }
   .link { padding: 0; background: transparent; color: var(--text-link); border: 0; text-decoration: underline; }
   progress { max-width: 6em; accent-color: var(--accent); }
-  .projects { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
+  .projects { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(clamp(50% - 4px, 145px, 100%), 1fr)); }
   .project { display: flex; align-items: center; gap: 6px; text-align: left; min-width: 0; }
+  .projects-heading { padding-bottom: 5px; border-bottom: 1px solid var(--border); }
+  .projects-heading h2 { padding: 0; border: 0; }
+  .project span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .project img { flex: none; }
   small { display: block; }
   img { width: 40px; height: 32px; object-fit: cover; }
 </style>
