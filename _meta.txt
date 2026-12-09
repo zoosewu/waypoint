@@ -1,0 +1,6 @@
+job_id=148526451195
+job_name=flatpak (ubuntu-22.04, x86_64)
+head_sha=52ee67c8a0e6a92ed38cbb543d7cdf058b30d51c
+run_id=48363220907
+run_attempt=2
+size=26
