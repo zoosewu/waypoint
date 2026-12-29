@@ -18,9 +18,10 @@
     phase: string; progress: number | null; error: string;
   };
   type Project = { id: string; name: string; tagline?: { "zh-TW"?: string; en?: string };
-    platforms?: string[]; screenshots?: { src?: { "zh-TW"?: string; en?: string } }[]; links?: { repo?: string } };
+    platforms?: string[]; thumbnail?: { src?: { "zh-TW"?: string; en?: string } } | null; links?: { repo?: string } };
   let state: View | undefined;
   let projects: Project[] = [];
+  let covers: Record<string, string> = {};
   let error = "";
   let active = true;
   function accept(next: View) {
@@ -34,20 +35,32 @@
     if (!/^https:\/\//.test(url)) return;
     try { await open(url); } catch (e) { error = String(e); }
   }
-  async function loadProjects(controller: AbortController) {
-    const timeout = setTimeout(() => controller.abort(), 10000);
+  function coverUrl(project: Project) {
+    return project.thumbnail?.src?.["zh-TW"] ?? project.thumbnail?.src?.en;
+  }
+  async function loadCover(url: string) {
+    if (url in covers) return;
+    covers[url] = "";
     try {
-      const res = await fetch(portfolio + "api/v1/projects.json", { signal: controller.signal });
-      if (!res.ok) return;
-      const body = await res.json();
-      if (active && Array.isArray(body?.projects)) projects = body.projects.filter((p: Project) =>
-        typeof p?.id === "string" && p.id !== "waypoint" && typeof p.name === "string" && p.name &&
-        typeof p.links?.repo === "string" && p.links.repo.startsWith("https://"));
-    } catch { /* The catalogue is optional when offline. */ }
-    finally { clearTimeout(timeout); }
+      const bytes = await invoke<ArrayBuffer>("project_thumbnail", { url });
+      if (active) covers[url] = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+    } catch { /* Keep the placeholder. */ }
+  }
+  async function loadProjects() {
+    // Show the last known list at once; the second command only reaches the network when it is stale.
+    for (const command of ["cached_projects", "refresh_projects"]) {
+      try {
+        const body = await invoke<{ projects?: Project[] } | null>(command);
+        if (!active) return;
+        if (!Array.isArray(body?.projects)) continue;
+        projects = body.projects.filter(p =>
+          typeof p?.id === "string" && p.id !== "waypoint" && typeof p.name === "string" && p.name &&
+          typeof p.links?.repo === "string" && p.links.repo.startsWith("https://"));
+        for (const url of projects.map(coverUrl)) if (url) void loadCover(url);
+      } catch { /* The catalogue is optional when offline. */ }
+    }
   }
   onMount(() => {
-    const controller = new AbortController();
     let off: (() => void) | undefined;
     async function subscribe() {
       const stop = await listen<View>("waypoint://update", event => accept(event.payload), {target: about ? "settings" : "list"});
@@ -56,8 +69,8 @@
       accept(await invoke<View>("update_view"));
     }
     subscribe().catch(e => { if (active && about) error = String(e); });
-    if (about) void loadProjects(controller);
-    return () => { active = false; off?.(); controller.abort(); };
+    if (about) void loadProjects();
+    return () => { active = false; off?.(); Object.values(covers).forEach(url => URL.revokeObjectURL(url)); };
   });
   function checkedAt(seconds: number) {
     const date = new Date(seconds * 1000), today = new Date(), yesterday = new Date();
@@ -117,10 +130,10 @@
         <header class="projects-heading"><h2>作者的其他專案</h2>
           <button class="link" on:click={() => browse(portfolio)}>查看全部</button></header>
         <div class="projects">{#each projects as project}
-          {@const cover = project.screenshots?.[0]?.src}
+          {@const cover = coverUrl(project)}
           {@const platforms = Array.isArray(project.platforms) ? project.platforms.map(id => platformNames.get(id)).filter(Boolean).join(" · ") : ""}
           <button class="project" on:click={() => browse(project.links!.repo!)}>
-            {#if cover?.["zh-TW"] || cover?.en}<img src={cover["zh-TW"] ?? cover.en} alt="" loading="lazy"/>{/if}
+            {#if cover}<span class="cover">{#if covers[cover]}<img src={covers[cover]} alt=""/>{/if}</span>{/if}
             <span><strong>{project.name}</strong><small>{project.tagline?.["zh-TW"] ?? project.tagline?.en ?? ""}</small>
               {#if platforms}<small>{platforms}</small>{/if}</span>
           </button>
@@ -144,8 +157,8 @@
   .project { display: flex; align-items: center; gap: 6px; text-align: left; min-width: 0; }
   .projects-heading { padding-bottom: 5px; border-bottom: 1px solid var(--border); }
   .projects-heading h2 { padding: 0; border: 0; }
-  .project span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-  .project img { flex: none; }
+  .project span:not(.cover) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .cover { flex: none; width: 64px; height: 40px; background: var(--bg-tertiary); }
   small { display: block; }
-  img { width: 40px; height: 32px; object-fit: cover; }
+  img { display: block; width: 100%; height: 100%; object-fit: cover; }
 </style>

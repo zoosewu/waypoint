@@ -11,6 +11,7 @@ mod window_cache;
 mod note_close;
 mod session_capture;
 mod updates;
+mod projects;
 
 use state::AppState;
 use tauri::Manager;
@@ -181,6 +182,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             updates::update_view, updates::update_preference, updates::check_update,
             updates::download_update, updates::cancel_update, updates::install_update,
+            projects::cached_projects, projects::refresh_projects, projects::project_thumbnail,
             commands::notes::list_notes,
             commands::flush::cmd_note_ready,
             commands::notes::list_note_summaries,

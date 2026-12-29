@@ -25,7 +25,7 @@
 
 ⚠️ tag 落點的 commit message **不可含 `[skip ci]`**：tag push 觸發的 release.yml 也會被同一個 commit 上的 `[skip ci]` 標記擋掉。若 master 末梢剛好是 `[skip ci]` 的純文件 / CI commit，請先加一個 `git commit --allow-empty -m "chore: trigger release for vX.Y.Z"` 再打 tag。
 
-## 發布、更新與授權（zoo-release: v1）
+## 發布、更新與授權（zoo-release: v2）
 
 發布流程、更新機制、相關 UI 與授權依 https://github.com/zoosewu/zoo-release 的規範：
 - commit 使用慣例式提交；推 tag `vX.Y.Z` 發布（docs/RELEASE.md）

@@ -88,6 +88,10 @@ pub fn start(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(60)).await;
         loop {
+            // 先於 check：下次喚醒從 last_check 起算一天，清單快取必須早於它才會同時到期。
+            if app.state::<Shared>().lock().unwrap().view.prefs.auto_check {
+                crate::projects::prefetch().await;
+            }
             check(&app, false).await;
             let last = app.state::<Shared>().lock().unwrap().view.prefs.last_check;
             let now = chrono::Utc::now().timestamp();
